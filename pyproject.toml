@@ -26,6 +26,7 @@ dev = [
 ]
 docs = [
 	"mkdocs-material~=9.7",
+	"mkdocs-redirects~=1.2",
 ]
 
 # Inherits Frappe's lint/format rules (tabs, line-length 110, etc.).

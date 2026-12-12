@@ -81,6 +81,9 @@ plugins:
         troubleshooting/faq.md: scheduler/troubleshooting.md
         troubleshooting/common-errors.md: scheduler/troubleshooting.md
         internals/index.md: internals/technical-design.md
+        internals/contributing-docs.md: internals/technical-design.md
+        internals/screenshots.md: internals/technical-design.md
+        internals/gists.md: internals/technical-design.md
 
 markdown_extensions:
   - admonition
@@ -117,6 +120,7 @@ nav:
   - Get Started:
       - Installation: get-started/installation.md
       - Your first task: get-started/first-task.md
+      - Your first schedule: get-started/first-schedule.md
   - Using BTU:
       - Tasks: using/tasks.md
       - Schedules: using/schedules.md
@@ -147,6 +151,3 @@ nav:
       - Redis control plane: internals/redis-control-plane.md
       - Timezone cache: internals/timezone-cache.md
       - Legacy Rust scheduler: internals/legacy-rust-scheduler.md
-      - Contributing to docs: internals/contributing-docs.md
-      - Screenshot conventions: internals/screenshots.md
-      - Archived scripts: internals/gists.md

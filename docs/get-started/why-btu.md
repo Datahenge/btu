@@ -1,41 +1,76 @@
 # Why BTU?
 
-Frappe ships **Scheduled Job Types** and `scheduler_events` in `hooks.py`. That works when schedules are fixed in application code and only developers change them.
+*I'm Brian Pond, and I wrote BTU. Here's why.*
 
-BTU exists for a different audience: **operations and power users** who need to configure, inspect, and audit background work from the Desk — without SSH, deploys, or Python edits.
+In 2021 I needed Python code in Frappe and ERPNext to run:
 
-## What BTU adds
+1. On a schedule the *users* define.
+2. On background workers, not web server threads.
+3. Reliably, picking up again by itself after a reboot.
+4. With schedules users can change in the browser, and confidence the scheduler picks up the change.
+5. With *all* of a run's output captured in a log a human can read, in the Desk.
+6. And it would be nice if ERPNext and the scheduler could talk to each other.
 
-| Capability | Frappe built-in | BTU |
-|------------|-----------------|-----|
-| Schedules editable in UI | Limited | Full cron + timezone per schedule |
-| Task output logging | Minimal | Complete stdout/stderr in Task Log |
-| Email on failure | Ad hoc | Built into Task / Schedule |
-| Deferred execution with visibility | RQ delay (opaque) | Run Later DocType + poller |
-| Non-developer ownership | No | Yes |
+Frappe's **Scheduled Job Types** couldn't do the last three. So I wrote my own.
 
-## One product, two repos
+## What's wrong with the built-in scheduler?
 
-BTU is intentionally split:
+Nothing, for what it's built for. But in plain Frappe:
 
-| Component | Repo | Why separate |
-|-----------|------|--------------|
-| Frappe app | [Datahenge/btu](https://github.com/Datahenge/btu) | Only a Frappe app provides Desk, DocTypes, permissions |
-| Scheduler daemon | [Datahenge/btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py) | Must run continuously; cannot live in `apps/` or as a Frappe app |
+- You schedule a task by writing Python in `hooks.py`. Users have no screen for it.
+- You can't change a schedule without changing code, and deploying it.
+- Task output is lost, or ends up in a file on the server.
+- There's no built-in email when a task fails.
+- And how would you write a report about your background tasks?
 
-How they talk depends on the scheduler's connectivity mode:
+Then there's time zones. Cron for background jobs is normally written in UTC. That's great for
+computers, and awful for people.
 
-- **Webserver mode** (the simplest choice on Docker): the scheduler talks only to the Frappe web server, over HTTP. It reads schedules, picks up commands, and fires Tasks through BTU's API endpoints. It needs no database or Redis access.
-- **Direct mode** (the default): the scheduler reads schedules from the site database and receives commands over Redis (Redis RPC). It fires Tasks through the Frappe web server.
+Say a job must run at 7:00 PM local time, every evening, all year. With UTC cron, you write the
+expression for the current UTC offset. You set a reminder for the morning after Daylight Saving Time
+starts. You log in, and rewrite the expression for the *new* offset. Then you do the same for every
+other schedule you have. Twice a year, forever.
 
-In both modes, Frappe's RQ workers run the Tasks.
+😬
 
-The legacy Rust scheduler ([btu_scheduler_daemon](https://github.com/Datahenge/btu_scheduler_daemon)) is **retired**. Use `btu_scheduler_py` only.
+In BTU you write `0 19 * * *` and pick `America/Los_Angeles`. That's it. (Getting the clock changes
+exactly right took years, and I explain the details in
+[Time zones and Daylight Saving Time](../using/schedules.md#time-zones-and-daylight-saving-time).)
 
-## When BTU is not the right tool
+## Why two pieces?
 
-- One-off `frappe.enqueue` from custom app code with no UI requirement
-- Fixed cron in your app's `hooks.py` that never changes in production
-- Work that must run inside Frappe's web request lifecycle
+The scheduler has to run all the time, on its own clock. A Frappe app only runs when something calls
+it: a web request, or a worker job. I looked at teaching Frappe to start a scheduler on boot, and at
+forking an existing RQ scheduler. Neither held up. Frappe's web server runs several workers, but the
+schedule needs exactly one keeper. And I wanted Tasks to stay on schedule even while the web server
+restarts.
 
-For everything else that looks like **business-configured automation**, BTU is the intended product.
+So BTU is a Frappe app (the Tasks, Schedules, and Logs) plus a small, separate scheduler service.
+The first scheduler was written in Rust. Since BTU v15 it's written in Python
+([btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py)), and the Rust version is retired.
+
+In 2026, BTU v16 added *webserver mode*: the scheduler talks to the site only through its web server,
+with no database or Redis access. That makes it a good neighbor in a Docker deployment. See
+[How the scheduler works](../scheduler/index.md).
+
+## When BTU isn't the right tool
+
+- One-off `frappe.enqueue()` calls from your own code, with no need for a screen.
+- A schedule fixed in your app's `hooks.py` that never changes in production.
+- Work that must happen inside a web request.
+
+For automation the business configures and wants to see, BTU is the tool.
+
+## Five years on
+
+BTU has run in production since April 2022, for an e-commerce food delivery company. It's completed
+hundreds of thousands of Task runs there.
+
+I've been its only author. For four and a half years I wrote every line by hand; in 2026, AI agents
+helped me port it to Frappe v16 and find bugs I'd chased for years.
+
+## Want to help?
+
+BTU has never had a human contributor, and I'd really like to change that. If you find a bug, want a
+feature, or spot a mistake in these docs, open an issue or a pull request on
+[GitHub](https://github.com/Datahenge/btu).

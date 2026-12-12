@@ -115,7 +115,7 @@ BTU for Frappe v16. Includes everything in 15.2.0 below.
 - **RQ task entry point** — Workers call `run_task_by_id` with primitive arguments.
 - **`TaskComponent` API** — Function must be a dotted path string.
 - **Logging** — Standard Python logging via the `btu` logger.
-- **Non-production scripts** — See [Archived scripts](../internals/gists.md).
+- **Non-production scripts** — Kept as GitHub Gists, listed in the repository's `dev-docs/archived-scripts.md`.
 
 ### Fixed
 

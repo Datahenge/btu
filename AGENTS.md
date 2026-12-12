@@ -91,7 +91,7 @@ Open [btu.code-workspace](btu.code-workspace) in VS Code / Cursor — **BTU + Fr
 
 Optional cross-repo workspace: copy [btu-full.code-workspace.example](btu-full.code-workspace.example) to gitignored `btu-full.code-workspace` and set the scheduler folder path.
 
-Docs: `pip install -e ".[docs]"` then `mkdocs serve`. See [docs/internals/contributing-docs.md](docs/internals/contributing-docs.md).
+Docs: `pip install -e ".[docs]"` then `mkdocs serve`. See [dev-docs/contributing-docs.md](dev-docs/contributing-docs.md).
 
 Ruff lint/format settings extend [../frappe/pyproject.toml](../frappe/pyproject.toml).
 
