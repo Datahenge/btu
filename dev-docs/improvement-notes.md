@@ -193,6 +193,18 @@ inconsistency; **Low** = tidy-up.
 28. **Run via RQ Worker said "submitted" when the run was skipped.** *(Medium)* **Fixed on branch
     `fix/stuck-runs` (`f0ed692`), not merged.**
 
+29. **"List Failed RQ Jobs" could crash on a job that never started.** *(Low)* **Fixed on branch
+    `refactor/temporal` (`ebc2d58`), not merged.** `rq_admin.rq_job_to_dict()` formatted
+    `last_heartbeat` and `created_at` without a `None` check.
+
+30. **`test_btu_task_schedule.py` imports a function that no longer exists.** *(Low)* On
+    `version-16`, it imports `schedule_to_cron_string`, which was removed when the Cron Helper
+    dialog replaced it. The test can't even be imported. Rewrite it for the dialog's code, or
+    delete it.
+
+**`temporal-lib` replacement status:** implemented on branch `refactor/temporal` (`ebc2d58`),
+built on the three fix branches. Not merged.
+
 ### Docs to update once the fix branches merge
 - Report delivery: File and Slack targets (folder and Slack Webhook URL in `target_details`).
 - Run Later: the 24-hour default retry window; failed work is now retried.
