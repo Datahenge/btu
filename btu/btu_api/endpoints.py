@@ -97,6 +97,26 @@ def test_function_ping_now_bytes() -> bytes:
 
 
 @frappe.whitelist()
+def get_scheduler_identity() -> dict[str, str]:
+	"""Tell the BTU Scheduler which site it reached, and who it is signed in as.
+
+	The scheduler calls this at startup, logs the answer, and refuses to run if the site isn't the
+	one it was configured for. That catches a request routed to the wrong site, for example by
+	Frappe's development web server (`bench serve`), which serves only the bench's default site
+	whatever the Host header says.
+	"""
+	_require_scheduler_role()
+	from btu import __version__
+
+	return {
+		"site": frappe.local.site,
+		"user": frappe.session.user,
+		"btu_version": __version__,
+		"connectivity_mode": frappe.conf.get("btu_scheduler_connectivity_mode", "direct"),
+	}
+
+
+@frappe.whitelist()
 def get_enabled_task_schedules() -> list[dict[str, str]]:
 	"""
 	Return every enabled BTU Task Schedule as {'schedule_key': ..., 'task_key': ...}.

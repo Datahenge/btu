@@ -10,6 +10,7 @@ from btu.btu_api import endpoints
 GUARDED = (
 	(endpoints.get_pickled_task, ("TASK-1",)),
 	(endpoints.test_function_ping_now_bytes, ()),
+	(endpoints.get_scheduler_identity, ()),
 	(endpoints.get_enabled_task_schedules, ()),
 	(endpoints.get_task_schedule_details, ("SCHED-1",)),
 	(endpoints.get_pending_scheduler_commands, ()),
@@ -32,3 +33,19 @@ class TestSchedulerEndpointRoles(unittest.TestCase):
 		with patch.object(frappe, "only_for") as only_for:
 			self.assertEqual(endpoints.test_ping(), "pong")
 		only_for.assert_not_called()
+
+
+class TestSchedulerIdentity(unittest.TestCase):
+	def test_reports_site_user_version_and_mode(self):
+		fake_local = type("L", (), {"site": "btu-test.localhost"})()
+		with (
+			patch.object(frappe, "only_for"),
+			patch.object(endpoints.frappe, "local", fake_local),
+			patch.object(endpoints.frappe, "session", type("S", (), {"user": "btu-scheduler@example.com"})()),
+			patch.object(endpoints.frappe, "conf", {"btu_scheduler_connectivity_mode": "webserver"}),
+		):
+			result = endpoints.get_scheduler_identity()
+		self.assertEqual(result["site"], "btu-test.localhost")
+		self.assertEqual(result["user"], "btu-scheduler@example.com")
+		self.assertEqual(result["connectivity_mode"], "webserver")
+		self.assertTrue(result["btu_version"])

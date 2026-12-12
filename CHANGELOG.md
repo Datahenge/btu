@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Report delivery to File and Slack:** a `File` target saves the report as a private file in a File Manager folder; a `Slack` target posts a one-line summary through a **Slack Webhook URL** record. Both target types were listed before, but any report that used one failed.
 - **Visible skipped runs:** while an In-Progress run blocks a Task, the Task form shows a banner naming the log, and **Run via RQ Worker** says "Not queued" (it used to say "submitted").
 - **BTU Configuration warns when Frappe's scheduler isn't running,** since BTU's timeout check depends on it.
+- **`get_scheduler_identity` endpoint:** returns the site, the signed-in user, the BTU version, and the connectivity mode. The BTU Scheduler calls it at startup and refuses to run against the wrong site. Restricted to the BTU Scheduler role.
 - **`btu/temporal.py`:** BTU's own date and time functions, plus `to_site_naive()`, `site_now_naive()`, and `site_timezone()`.
 
 ### Changed

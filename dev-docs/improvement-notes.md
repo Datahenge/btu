@@ -194,7 +194,7 @@ inconsistency; **Low** = tidy-up.
     `fix/stuck-runs` (`f0ed692`), merged 2026-12-12.**
 
 29. **"List Failed RQ Jobs" could crash on a job that never started.** *(Low)* **Fixed on branch
-    `refactor/temporal` (`9ec86cf`, PR #17), not merged.** `rq_admin.rq_job_to_dict()` formatted
+    `refactor/temporal` (PR #17), merged 2026-12-12.** `rq_admin.rq_job_to_dict()` formatted
     `last_heartbeat` and `created_at` without a `None` check.
 
 30. **`test_btu_task_schedule.py` imports a function that no longer exists.** *(Low)* On
@@ -202,7 +202,8 @@ inconsistency; **Low** = tidy-up.
     dialog replaced it. The test can't even be imported. Rewrite it for the dialog's code, or
     delete it.
 
-31. **The scheduler can't tell it reached the wrong site.** *(Medium)* Found while testing
+31. **The scheduler can't tell it reached the wrong site.** *(Medium)* **Done:** BTU PR #18
+    (`get_scheduler_identity`) and btu_scheduler_py PR #1 (startup check, 401 hint). Found while testing
     (2026-12-12). Frappe's development web server (`bench serve`, used by `bench start`) serves
     only the bench's **default site** and ignores the `Host` header; production (nginx and
     gunicorn) routes by `Host`. So on a development bench with two sites, the scheduler's requests
@@ -222,7 +223,7 @@ inconsistency; **Low** = tidy-up.
     another process holds it.
 
 **`temporal-lib` replacement status:** implemented on branch `refactor/temporal` (`9ec86cf`),
-rebuilt on the merged fixes; PR #17, not merged.
+rebuilt on the merged fixes; PR #17, merged 2026-12-12.
 
 ### Docs to update once the fix branches merge (done 2026-12-12, in docs PR #12)
 - Report delivery: File and Slack targets (folder and Slack Webhook URL in `target_details`).
