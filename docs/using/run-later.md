@@ -100,7 +100,11 @@ When the time comes, the poller creates and runs a *One-Shot* Task, so the run s
 
 ## Retries
 
-If BTU can't start the work, it tries again at a later poll, until **Retry Until** passes. Tick
-**Do not retry** to give up after the first attempt. With neither set, it keeps trying.
+If the work fails (it raises an error, or BTU can't start it), the row's **Last Result** is
+**Error**, and BTU tries again at a later poll:
 
-Check the work's own Task Log for how the run itself went.
+- **Do not retry** ticked: no retries. The row is **Abandoned**.
+- **Retry Until** set: retries until then, then **Abandoned**.
+- Neither: retries for 24 hours after **Hold Until**, then **Abandoned**.
+
+Each attempt writes its own Task Log, with the details of what went wrong.

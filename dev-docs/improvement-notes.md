@@ -224,7 +224,7 @@ inconsistency; **Low** = tidy-up.
 **`temporal-lib` replacement status:** implemented on branch `refactor/temporal` (`9ec86cf`),
 rebuilt on the merged fixes; PR #17, not merged.
 
-### Docs to update once the fix branches merge
+### Docs to update once the fix branches merge (done 2026-12-12, in docs PR #12)
 - Report delivery: File and Slack targets (folder and Slack Webhook URL in `target_details`).
 - Run Later: the 24-hour default retry window; failed work is now retried.
 - Troubleshooting and Tasks: the Task form banner, the "Not queued" message, and the BTU

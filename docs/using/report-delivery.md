@@ -1,7 +1,8 @@
 # Report delivery
 
-BTU can run a standard Frappe **Report** and email the result, on a schedule or on demand. You set it
-up as an ordinary BTU Task that calls `btu.btu_core.auto_report.run_btu_report`.
+BTU can run a standard Frappe **Report** and deliver the result, on a schedule or on demand: by
+email, as a file in the File Manager, or as a summary in Slack. You set it up as an ordinary BTU Task
+that calls `btu.btu_core.auto_report.run_btu_report`.
 
 The examples use Frappe's built-in **ToDo** report. It ships with Frappe Framework, needs no ERPNext,
 and takes no filters, which keeps them short.
@@ -26,9 +27,15 @@ Each target is a dictionary:
 
 | Key | Values | What it is |
 |-----|--------|------------|
-| `target_type` | `Email` | Where to send it. `File` and `Slack` aren't implemented yet: a report that uses either one fails. |
-| `target_details` | string | Email addresses, separated by commas. |
-| `report_format` | `HTML`, `XLSX`, or `CSV` | HTML goes in the email body. XLSX and CSV arrive as an attachment, with an HTML table in the body. |
+| `target_type` | `Email`, `File`, or `Slack` | Where to send it. |
+| `target_details` | string | **Email:** addresses, separated by commas. **File:** a File Manager folder, such as `Home/Reports` (blank means `Home`). **Slack:** the name of a **Slack Webhook URL** record. |
+| `report_format` | `HTML`, `XLSX`, or `CSV` | **Email:** HTML goes in the body; XLSX and CSV arrive as an attachment, with a short message and a link to the report. **File:** the file's format. **Slack:** ignored. |
+
+- **File** saves a private file named after the report and the time, for example
+  `ToDo-20261212-093000.csv`. BTU checks that the folder exists before running the report.
+- **Slack** posts one line (the report's name, its row count, and the time) with a button that
+  links to the report. Set up the webhook first, as a **Slack Webhook URL** record in the Desk. If
+  Slack rejects the message, the run fails, so the Task Log shows it.
 
 ## Schedule a report
 
@@ -76,7 +83,7 @@ bench --site YOUR_SITE execute btu.btu_core.auto_report.run_btu_report --kwargs 
 
 ## Several targets
 
-One run can send the same report in different formats to different people:
+One run can deliver the same report to several places, in different formats:
 
 ```json
 {
@@ -84,7 +91,8 @@ One run can send the same report in different formats to different people:
   "report_parameters": {},
   "delivery_targets": [
     {"target_type": "Email", "target_details": "team@example.com", "report_format": "HTML"},
-    {"target_type": "Email", "target_details": "accounting@example.com", "report_format": "CSV"}
+    {"target_type": "File", "target_details": "Home/Reports", "report_format": "CSV"},
+    {"target_type": "Slack", "target_details": "Ops channel", "report_format": "HTML"}
   ]
 }
 ```

@@ -27,8 +27,7 @@ server.
 ## What each Result means
 
 - **In-Progress:** the run has started and hasn't finished. BTU writes this first, before calling
-  the function, so a run that crashes still leaves a trace. (You can turn this off with
-  **Create 'In-Progress' Logs** in [BTU Configuration](configuration.md).)
+  the function, so a run that crashes still leaves a trace.
 - **Success:** the function returned normally.
 - **Failed:** the function raised an error, or returned `btu.Result(False, ...)`. If the worker
   itself failed the job (for example, it hit the time limit), BTU adds the worker's traceback to

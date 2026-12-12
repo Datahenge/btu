@@ -45,8 +45,13 @@ Either way, the Task runs as *you*. (Scheduled runs use the User in **Run Schedu
 
 !!! note "One run at a time"
     If the Task already has a log that's **In-Progress**, BTU skips the new run. This stops a slow
-    Task from piling up behind itself. If a run crashed and left its log In-Progress, BTU marks it
-    **Timeout** after **Max Task Duration**, and new runs go ahead again.
+    Task from piling up behind itself. While that's happening, the Task form shows a banner naming
+    the In-Progress log, and **Run via RQ Worker** says **Not queued** instead of queuing it.
+
+    If a run crashed and left its log In-Progress, BTU marks it **Timeout** after
+    **Max Task Duration**, and new runs go ahead again. That check runs from Frappe's own
+    scheduler, so it needs Frappe's scheduler enabled on the site. BTU Configuration warns you
+    when it isn't.
 
 To run a Task from a terminal, in your bench directory:
 
