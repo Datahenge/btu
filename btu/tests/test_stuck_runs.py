@@ -101,6 +101,29 @@ class TestTimeoutCheck(unittest.TestCase):
 		self._check({"LOG-1": RuntimeError("row is broken"), "LOG-2": good}, {"BTU-2": 600})
 		self.assertEqual(good.success_fail, "Timeout")
 
+	def test_save_failure_does_not_stop_the_others(self) -> None:
+		# A log whose Task was deleted fails link validation when saved.
+		broken = _fake_log("LOG-1", "BTU-GONE", datetime(2026, 12, 12, 8, 0, 0))
+		broken.save.side_effect = RuntimeError("Could not find Task: BTU-GONE")
+		good = _fake_log("LOG-2", "BTU-2", datetime(2026, 12, 12, 8, 0, 0))
+		self._check({"LOG-1": broken, "LOG-2": good}, {"BTU-2": 600})
+		good.save.assert_called_once()
+		self.assertEqual(good.success_fail, "Timeout")
+
+
+class TestTaskFormShowsActiveRun(unittest.TestCase):
+	"""BTUTask.onload() must exist on BTUTask itself, and pass the blocking run to the form."""
+
+	def test_onload_is_a_btutask_method(self) -> None:
+		self.assertIn("onload", BTUTask.__dict__)
+
+	def test_onload_sets_active_run(self) -> None:
+		task = SimpleNamespace(name="BTU-1", max_task_duration=600, set_onload=MagicMock())
+		info = {"log": "LOG-1", "started": "2026-12-12 08:00:00", "max_task_duration": 600}
+		with patch("btu.btu_core.doctype.btu_task.btu_task.active_run_info", return_value=info):
+			BTUTask.onload(task)
+		task.set_onload.assert_called_once_with("btu_active_run", info)
+
 
 class TestSkippedRunIsReported(unittest.TestCase):
 	"""Run via RQ Worker must not say 'submitted' when the run was skipped."""

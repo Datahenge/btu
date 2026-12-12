@@ -62,10 +62,6 @@ class FunctionPathString:
 		"""Import and return the module referenced by the function path."""
 		return importlib.import_module(self.module_path(), package=None)
 
-	def onload(self) -> None:
-		"""Tell the form about an In-Progress run, since it blocks new runs of this Task."""
-		self.set_onload("btu_active_run", active_run_info(self.name, self.max_task_duration))
-
 	def validate(self) -> None:
 		"""Ensure the module imports and exposes the target function."""
 		if self.debug_mode:
@@ -103,6 +99,10 @@ class BTUTask(Document):
 		if not callable(result):
 			raise RuntimeError(f"The function string '{self.function_string}' is not a callable function.")
 		return result
+
+	def onload(self) -> None:
+		"""Tell the form about an In-Progress run, since it blocks new runs of this Task."""
+		self.set_onload("btu_active_run", active_run_info(self.name, self.max_task_duration))
 
 	def validate(self, debug: bool = False) -> None:
 		"""Validate that the configured Python function exists."""
