@@ -60,26 +60,36 @@ neatly), a **Pickle viewer** (RQ stores job data pickled), **Monitor**, **Slow l
   (usually through an SSH tunnel), with Redis's password; no per-user permissions. An
   administrator's tool, not one for ERPNext users.
 
-### "RQ Commander"
+### Redis Commander ([joeferner/redis-commander](https://github.com/joeferner/redis-commander))
 
-Not found under that name (2026-12-12). Possibly Redis Commander (a web-based general Redis
-browser). To confirm with Brian.
+About 4,000 stars, MIT, active; TypeScript (Node.js). Brian had remembered it as "RQ Commander";
+like ARDM, it's a general Redis browser and knows nothing about RQ. From its README:
+
+- A **web app**: its own Node process (or Docker image), on port 8081 by default, listening on all
+  addresses (`0.0.0.0`) unless told otherwise. It has a `--trust-proxy` option for running behind a
+  reverse proxy.
+- **Authentication:** one HTTP Basic username and password (`--http-auth-username`,
+  `--http-auth-password`; the username defaults to `test`, the password to empty). No users or
+  roles.
+- `--read-only` mode; standalone Redis, Sentinel, and Redis Cluster.
+- **Deployment:** a separate process, a proxy for HTTPS in production, and its own login: the same
+  friction as rq-dashboard, without the RQ knowledge.
 
 ### Side by side
 
-| | Frappe v16 | rq-dashboard | ARDM |
-|---|---|---|---|
-| Counts per queue and registry | summary only | yes | raw keys |
-| Search jobs by function, arguments, date | no | no | key search |
-| Job detail (return value, metadata, dependencies) | partial | yes | raw, via Pickle viewer |
-| Error traceback | yes | yes | raw |
-| Retry or requeue | no | yes (one, or all failed) | no |
-| Stop or cancel | force stop only | no | no |
-| Bulk actions | delete all failed | empty, requeue all | multi-delete keys |
-| Redis health (memory, slow log, monitor) | no | no | yes |
-| Frappe context (site, user, BTU Task, Task Log) | site only | no | no |
-| Login and permissions | Frappe's | none (or one Basic login) | Redis password |
-| Extra deployment | none | a process, plus a proxy in production | a desktop app, plus Redis network access |
+| | Frappe v16 | rq-dashboard | ARDM | Redis Commander |
+|---|---|---|---|---|
+| Counts per queue and registry | summary only | yes | raw keys | raw keys |
+| Search jobs by function, arguments, date | no | no | key search | key search |
+| Job detail (return value, metadata, dependencies) | partial | yes | raw, via Pickle viewer | raw (pickled) |
+| Error traceback | yes | yes | raw | raw |
+| Retry or requeue | no | yes (one, or all failed) | no | no |
+| Stop or cancel | force stop only | no | no | no |
+| Bulk actions | delete all failed | empty, requeue all | multi-delete keys | delete keys |
+| Redis health (memory, slow log, monitor) | no | no | yes | server info |
+| Frappe context (site, user, BTU Task, Task Log) | site only | no | no | no |
+| Login and permissions | Frappe's | none (or one Basic login) | Redis password | one Basic login |
+| Extra deployment | none | a process, plus a proxy in production | a desktop app, plus Redis network access | a process, plus a proxy in production |
 
 ## Licenses (checked 2026-12-12)
 
@@ -114,6 +124,6 @@ Frappe server code) is now a matter of hours, not months.
 
 ## What a BTU monitor could add *(Claude's reading, not a decision)*
 
-No single tool covers RQ actions, Redis depth, and Frappe context. A BTU page could: link a job to
+No single tool covers RQ actions, Redis depth, and Frappe context. (Redis Commander adds Redis browsing on the web, but no RQ actions either.) A BTU page could: link a job to
 its BTU Task and Task Log; retry through BTU; search by function and arguments; and show failure
 rates per function over time, which none of the three tools do.
