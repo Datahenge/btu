@@ -356,10 +356,30 @@ def create_and_run_one_shot(
 	short_description: str,
 	function_path: str,
 	arguments: dict[str, Any] | None,
-	queue_name: str = "short",
+	queue_name: str | None = "short",
 	quiet: bool = False,
 ) -> str:
-	"""Create and run a one-shot BTU Task, returning the new task name."""
+	"""Create and run a one-shot BTU Task, returning the new task name.
+
+	With a queue_name, the Task is queued for a worker. With queue_name=None, it runs right here, in
+	the current process. (The decision uses the queue_name passed in: the new Task's own queue is
+	always filled in from BTU Configuration's default, so it can't be used to tell.)
+	"""
+	doc_task = create_one_shot_task(short_description, function_path, arguments, queue_name)
+	if queue_name:
+		doc_task.submit_to_queue(quiet=quiet)
+	else:
+		doc_task.run_task_on_webserver()
+	return doc_task.name
+
+
+def create_one_shot_task(
+	short_description: str,
+	function_path: str,
+	arguments: dict[str, Any] | None,
+	queue_name: str | None = "short",
+) -> BTUTask:
+	"""Create and submit a One-Shot BTU Task, without running it. Returns the Task."""
 	if not function_path or not isinstance(function_path, str):
 		raise ValueError("Argument 'function_path' is mandatory and must be a Python string.")
 	if not isinstance(arguments, (dict, NoneType)):
@@ -379,9 +399,4 @@ def create_and_run_one_shot(
 	doc_task.save()
 	doc_task.submit()
 	frappe.db.commit()
-
-	if doc_task.queue_name:
-		doc_task.submit_to_queue(quiet=quiet)
-	else:
-		doc_task.run_task_on_webserver()
-	return doc_task.name
+	return doc_task
