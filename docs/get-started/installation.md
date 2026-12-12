@@ -1,8 +1,26 @@
 # Installation
 
-Install **both** components and verify they work together. ERPNext is not required — any Frappe v16 site with RQ workers is sufficient. (For Frappe v15, use the `version-15` branches of both repositories.)
+BTU has two parts: the **BTU app**, installed on your bench like any Frappe app, and the
+**BTU Scheduler**, a small service that runs beside it. You need both for Schedules. (To try BTU
+first, the app alone is enough: see [Your first task](first-task.md).)
 
-## Part 1 — BTU Frappe app
+Any Frappe v16 site with RQ workers will do; ERPNext is optional. For Frappe v15, use the
+`version-15` branches of both repositories.
+
+## 1. Choose how the scheduler connects
+
+Decide this first, because it changes step 3.
+
+- **Webserver mode:** the scheduler talks only to the Frappe web server, over HTTP. It needs no
+  database or Redis access. Choose this on a **Docker** stack, or whenever you'd rather the scheduler
+  didn't hold database credentials.
+- **Direct mode** (the default): the scheduler reads the site's database and uses its Redis. Choose
+  this on a traditional server where the scheduler runs beside the bench.
+
+Not sure? On Docker, use webserver mode. On a plain server, either works. See
+[How the scheduler works](../scheduler/index.md#two-connectivity-modes).
+
+## 2. Install the BTU app
 
 From your bench directory:
 
@@ -13,69 +31,57 @@ bench --site YOUR_SITE migrate
 bench restart
 ```
 
-Confirm **BTU_Core** module appears in the Desk.
+The **Automated Tasks** workspace now appears in the Desk.
 
-## Part 2 — BTU Scheduler (Python)
+## 3. Install the BTU Scheduler
 
-The scheduler is **not** a Frappe app. Do not clone it into `apps/`.
+The scheduler is *not* a Frappe app. Don't clone it into your bench's `apps/` folder.
 
-```bash
-python3 -m venv ~/venvs/btu-scheduler
-source ~/venvs/btu-scheduler/bin/activate
-git clone https://github.com/Datahenge/btu_scheduler_py.git
-cd btu_scheduler_py
-# direct mode (the default) needs the SQL drivers:
-pip install -e ".[direct]"
-# webserver mode needs none:
-# pip install -e .
-```
+=== "Webserver mode (Docker)"
 
-Create configuration (see [Scheduler configuration](../scheduler/scheduler-config.md)):
+    Follow [Run in Docker](../scheduler/run-in-docker.md). In short, you'll:
 
-```bash
-mkdir -p ~/.config/btu-scheduler
-cp .env.example ~/.config/btu-scheduler/.env
-# edit BTU_SCHEDULER_* variables for your site
-nano ~/.config/btu-scheduler/.env
-```
+    1. Create a User with only the **BTU Scheduler** role, and generate its API key.
+    2. Tell the site: `bench --site YOUR_SITE set-config btu_scheduler_connectivity_mode webserver`.
+    3. Run the scheduler as its own Docker Compose project, on the ERPNext stack's network.
 
-Required settings include the Frappe API token for enqueue and, in direct mode, database credentials (same DB as your Frappe site) and the Redis/RQ host. Webserver mode needs no database or Redis settings; see [Run the scheduler in Docker](../scheduler/run-in-docker.md).
+=== "Direct mode (server)"
 
-Start the daemon:
+    Follow [Run on a server](../scheduler/run-on-server.md). In short, you'll:
 
-```bash
-btu-scheduler run-daemon
-```
+    1. Create a User with only the **BTU Scheduler** role, and generate its API key.
+    2. Install the scheduler with its install script, or by hand.
+    3. Give it the site's database and Redis settings, plus the API key.
+    4. Run it under systemd.
 
-For production, run under systemd or your process supervisor. See [Run the scheduler](../scheduler/run-scheduler.md).
+Either way, [Scheduler configuration](../scheduler/configuration.md) lists every setting.
 
-## Part 3 — RQ workers
+## 4. Make sure workers are running
 
-BTU tasks execute via Frappe RQ workers:
+BTU runs Tasks on Frappe's RQ workers. Under `bench start` or a production setup they're already
+running. Otherwise:
 
 ```bash
 bench worker --queue short,default,long
 ```
 
-Queue names must match values on BTU Task forms (loaded from `common_site_config.json`).
+Each Task names a queue, and a worker must listen on it. See [Workers and queues](../scheduler/workers.md).
 
-## Part 4 — Verify together
+## 5. Check it all works
 
 1. Open **BTU Configuration** in the Desk.
-2. Click **Send 'ping' to Schedule Bot** — you should see an acknowledgement if the scheduler is running and Redis RPC is reachable.
-3. Create a test **BTU Task** pointing at `btu.diagnostics.smoke.ping_with_wait` with arguments `{"seconds_to_wait": 1}`.
-4. Create a **BTU Task Schedule** on that task (e.g. every 5 minutes) and confirm a **BTU Task Log** appears after the next fire.
+2. Check that the scheduler can reach the site:
+    - **Direct mode:** click **Send 'ping' to Scheduler**, and look for a reply.
+    - **Webserver mode:** that button is disabled. Instead, the top of the form shows when the
+      scheduler last polled, in green if it was within two minutes.
+3. Click **Create Ping Task (10 s wait)**. It creates and submits a test Task.
+4. Give that Task a **BTU Task Schedule** that runs every few minutes, for example `*/3 * * * *`,
+   and tick **Enabled**.
+5. After the next run, a **BTU Task Log** appears with a result of **Success**.
 
-## Linux build note
+If it doesn't, see [Troubleshooting](../scheduler/troubleshooting.md).
 
-If you build scheduler dependencies from source on Debian/Ubuntu:
+## Next
 
-```bash
-apt install pkg-config libsystemd-dev
-```
-
-## Next steps
-
-- [Configuration overview](configuration-overview.md)
-- [Mental model](../concepts/mental-model.md)
-- [Set up Run Later poller](../recipes/set-up-run-later-poller.md)
+- [Your first task](first-task.md), then [Your first schedule](first-schedule.md).
+- If you'll use [Run Later](../using/run-later.md), set up its poller.

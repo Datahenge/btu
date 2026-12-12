@@ -16,7 +16,7 @@ minute hour day-of-month month day-of-week
 
 ## Time zone
 
-Set **Time Zone** on the schedule. Cron is evaluated in that zone, not UTC.
+Set **Schedule Time Zone** on the Schedule. The cron string is read in that zone, not UTC. See [Time zones and Daylight Saving Time](../using/schedules.md#time-zones-and-daylight-saving-time).
 
 ## Validation
 

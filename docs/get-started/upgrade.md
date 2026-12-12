@@ -60,14 +60,19 @@ BTU Task Schedule documents save even when the scheduler daemon is unreachable; 
 
 ## Scheduler upgrades
 
-Upgrade the scheduler package separately:
+The scheduler upgrades separately from the app.
+
+**On a server:**
 
 ```bash
 cd btu_scheduler_py
 git pull
-pip install -e ".[direct]"   # or: pip install -e .   (webserver mode)
-# restart btu-scheduler run-daemon
+pip install -e ".[direct]"   # direct mode; for webserver mode: pip install -e .
+sudo systemctl restart btu-scheduler
 ```
+
+**In Docker:** replace `src/` with the newer commit, update `src/COMMIT`, and run
+`docker compose up -d --build`. See [Run in Docker](../scheduler/run-in-docker.md).
 
 When Redis RPC or protocol changes land in both repos, upgrade **app and scheduler together**. See [Version policy](version-policy.md).
 
@@ -79,4 +84,4 @@ If upgrading from a Unix-socket scheduler:
 2. Upgrade scheduler to a Redis-RPC-capable `btu_scheduler_py` build.
 3. Remove Unix-socket-only configuration; control plane is Redis-only.
 
-See [Redis RPC protocol](../scheduler/redis-rpc.md).
+See [Redis RPC protocol](../internals/redis-rpc.md).
