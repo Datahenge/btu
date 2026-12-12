@@ -39,11 +39,57 @@ theme:
 
 plugins:
   - search
+  - redirects:
+      redirect_maps:
+        concepts/index.md: scheduler/index.md
+        concepts/mental-model.md: scheduler/index.md
+        concepts/tasks.md: using/tasks.md
+        concepts/schedules.md: using/schedules.md
+        concepts/logs.md: using/logs.md
+        concepts/run-later.md: using/run-later.md
+        concepts/workers-and-rq.md: scheduler/workers.md
+        guides/desk/index.md: using/tasks.md
+        guides/desk/configuration.md: using/configuration.md
+        guides/desk/task.md: using/tasks.md
+        guides/desk/task-schedule.md: using/schedules.md
+        guides/desk/task-log.md: using/logs.md
+        guides/desk/run-later.md: using/run-later.md
+        guides/command-line.md: using/command-line.md
+        guides/writing-task-functions.md: writing-task-functions.md
+        recipes/index.md: using/tasks.md
+        recipes/set-up-run-later-poller.md: using/run-later.md
+        recipes/recurring-schedule-with-timezone.md: using/schedules.md
+        recipes/run-task-on-demand.md: using/tasks.md
+        recipes/defer-with-redis.md: using/run-later.md
+        recipes/defer-with-document.md: using/run-later.md
+        recipes/email-on-failure.md: using/email.md
+        recipes/one-shot-task.md: using/tasks.md
+        integrations/email.md: using/email.md
+        integrations/auto-report.md: using/report-delivery.md
+        get-started/configuration-overview.md: using/configuration.md
+        scheduler/install-scheduler.md: scheduler/run-on-server.md
+        scheduler/run-scheduler.md: scheduler/run-on-server.md
+        scheduler/scheduler-config.md: scheduler/configuration.md
+        scheduler/scheduler-env-vars.md: scheduler/configuration.md
+        scheduler/rq-workers.md: scheduler/workers.md
+        scheduler/failed-jobs.md: scheduler/workers.md
+        scheduler/timeouts-and-housekeeping.md: scheduler/troubleshooting.md
+        scheduler/scheduler-buttons.md: using/configuration.md
+        scheduler/redis-rpc.md: internals/redis-rpc.md
+        scheduler/redis-control-plane.md: internals/redis-control-plane.md
+        troubleshooting/index.md: scheduler/troubleshooting.md
+        troubleshooting/faq.md: scheduler/troubleshooting.md
+        troubleshooting/common-errors.md: scheduler/troubleshooting.md
+        internals/index.md: internals/technical-design.md
 
 markdown_extensions:
   - admonition
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.highlight
@@ -65,64 +111,41 @@ extra:
       link: https://github.com/Datahenge/btu
 
 nav:
-  - Get Started:
+  - Home:
       - Welcome to BTU: index.md
       - Why BTU: get-started/why-btu.md
+  - Get Started:
       - Installation: get-started/installation.md
       - Your first task: get-started/first-task.md
-      - Configuration overview: get-started/configuration-overview.md
-      - Upgrade: get-started/upgrade.md
-      - Version policy: get-started/version-policy.md
-      - Changelog: get-started/changelog.md
-  - Concepts:
-      - Mental model: concepts/mental-model.md
-      - Tasks: concepts/tasks.md
-      - Schedules: concepts/schedules.md
-      - Logs: concepts/logs.md
-      - Run Later: concepts/run-later.md
-      - Workers and RQ: concepts/workers-and-rq.md
-  - Guides:
-      - Desk:
-          - Overview: guides/desk/index.md
-          - BTU Configuration: guides/desk/configuration.md
-          - BTU Task: guides/desk/task.md
-          - BTU Task Schedule: guides/desk/task-schedule.md
-          - BTU Task Log: guides/desk/task-log.md
-          - BTU Run Later: guides/desk/run-later.md
-      - Recipes:
-          - Set up Run Later poller: recipes/set-up-run-later-poller.md
-          - Recurring schedule with timezone: recipes/recurring-schedule-with-timezone.md
-          - Run a task on demand: recipes/run-task-on-demand.md
-          - Defer with Redis: recipes/defer-with-redis.md
-          - Defer with document: recipes/defer-with-document.md
-          - Email on failure: recipes/email-on-failure.md
-          - One-shot task: recipes/one-shot-task.md
-      - Command line: guides/command-line.md
-      - Writing task functions: guides/writing-task-functions.md
-  - BTU Scheduler:
-      - Overview: scheduler/index.md
-      - Install scheduler: scheduler/install-scheduler.md
-      - Scheduler configuration: scheduler/scheduler-config.md
-      - Run the scheduler: scheduler/run-scheduler.md
+  - Using BTU:
+      - Tasks: using/tasks.md
+      - Schedules: using/schedules.md
+      - Logs: using/logs.md
+      - Run Later: using/run-later.md
+      - Email: using/email.md
+      - Report delivery: using/report-delivery.md
+      - BTU Configuration: using/configuration.md
+      - Command line: using/command-line.md
+      - Writing task functions: writing-task-functions.md
+  - Scheduler:
+      - How it works: scheduler/index.md
       - Run in Docker (webserver mode): scheduler/run-in-docker.md
-      - RQ workers: scheduler/rq-workers.md
-      - Scheduler buttons: scheduler/scheduler-buttons.md
-      - Failed jobs: scheduler/failed-jobs.md
-      - Timeouts and housekeeping: scheduler/timeouts-and-housekeeping.md
-      - Redis control plane: scheduler/redis-control-plane.md
-      - Redis RPC protocol: scheduler/redis-rpc.md
-      - Environment variables: scheduler/scheduler-env-vars.md
+      - Run on a server: scheduler/run-on-server.md
+      - Configuration: scheduler/configuration.md
+      - Workers and queues: scheduler/workers.md
+      - Troubleshooting: scheduler/troubleshooting.md
   - Reference:
       - BTU Configuration fields: reference/configuration-fields.md
       - Schedule cron fields: reference/schedule-cron-fields.md
       - Public API: reference/public-api.md
-      - FAQ: troubleshooting/faq.md
-      - Common errors: troubleshooting/common-errors.md
-  - Integrations:
-      - Email: integrations/email.md
-      - Auto Report: integrations/auto-report.md
+      - Upgrade: get-started/upgrade.md
+      - Version policy: get-started/version-policy.md
+      - Changelog: get-started/changelog.md
   - Internals:
       - Technical design: internals/technical-design.md
+      - Redis RPC protocol: internals/redis-rpc.md
+      - Redis control plane: internals/redis-control-plane.md
+      - Timezone cache: internals/timezone-cache.md
       - Legacy Rust scheduler: internals/legacy-rust-scheduler.md
       - Contributing to docs: internals/contributing-docs.md
       - Screenshot conventions: internals/screenshots.md

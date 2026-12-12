@@ -108,9 +108,3 @@ The response key has a 60-second TTL set by the scheduler (`EXPIRE`). This auto-
 ```
 
 A `null` response (BLPOP timeout) means the scheduler did not respond within 5 seconds. It does not mean the command failed — it means the scheduler is unreachable. Check that the scheduler process is running and that both processes share the same Redis instance.
-
----
-
-## Disabling the Redis RPC listener
-
-Set `disable_redis_rpc = true` in `/etc/btu_scheduler/btu_scheduler.toml` to prevent the scheduler from starting the listener. This should only be needed for debugging.

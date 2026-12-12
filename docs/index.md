@@ -73,7 +73,7 @@ The fastest way to understand BTU is to run the built-in weather sample end to e
 3. The **BTU Scheduler** daemon fires the task at the right moment.
 4. An **RQ worker** runs it and writes a **BTU Task Log** with output, result, and timing.
 
-See the [mental model](concepts/mental-model.md) for the full picture.
+See the [mental model](scheduler/index.md) for the full picture.
 
 ## Quick start
 
@@ -81,9 +81,9 @@ See the [mental model](concepts/mental-model.md) for the full picture.
 |------------|------------|
 | Run my first task | [Your first task](get-started/first-task.md) |
 | Install BTU end-to-end | [Installation](get-started/installation.md) |
-| Understand the architecture | [Mental model](concepts/mental-model.md) |
+| Understand the architecture | [Mental model](scheduler/index.md) |
 | Set up the scheduler daemon | [BTU Scheduler](scheduler/index.md) |
-| Configure email alerts | [Email integration](integrations/email.md) |
+| Configure email alerts | [Email integration](using/email.md) |
 
 ## The two components
 

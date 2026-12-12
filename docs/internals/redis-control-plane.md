@@ -23,4 +23,4 @@ See [Reference → Redis RPC protocol](redis-rpc.md).
     (the default). In `connectivity_mode=webserver`, the daemon has no direct Redis access, so it
     polls `get_pending_scheduler_commands` on the Frappe web server instead of listening on
     Redis — the Frappe side still pushes to the same queue, it's just drained by HTTP poll rather
-    than `BLPOP`. See [Scheduler configuration](scheduler-config.md).
+    than `BLPOP`. See [Scheduler configuration](../scheduler/configuration.md).

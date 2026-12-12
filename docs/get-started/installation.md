@@ -32,7 +32,7 @@ pip install -e ".[direct]"
 # pip install -e .
 ```
 
-Create configuration (see [Scheduler configuration](../scheduler/scheduler-config.md)):
+Create configuration (see [Scheduler configuration](../scheduler/configuration.md)):
 
 ```bash
 mkdir -p ~/.config/btu-scheduler
@@ -49,7 +49,7 @@ Start the daemon:
 btu-scheduler run-daemon
 ```
 
-For production, run under systemd or your process supervisor. See [Run the scheduler](../scheduler/run-scheduler.md).
+For production, run under systemd or your process supervisor. See [Run the scheduler](../scheduler/run-on-server.md).
 
 ## Part 3 — RQ workers
 
@@ -78,6 +78,6 @@ apt install pkg-config libsystemd-dev
 
 ## Next steps
 
-- [Configuration overview](configuration-overview.md)
-- [Mental model](../concepts/mental-model.md)
-- [Set up Run Later poller](../recipes/set-up-run-later-poller.md)
+- [Configuration overview](../using/configuration.md)
+- [Mental model](../scheduler/index.md)
+- [Set up Run Later poller](../using/run-later.md)

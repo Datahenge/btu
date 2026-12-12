@@ -65,7 +65,7 @@ If the function had raised an exception, the full traceback would appear here in
 Running on demand is useful, but the real value is *scheduling*. Add a **BTU Task Schedule**
 to fire this task automatically — with a cron expression and a per-schedule time zone.
 
-See the [Recurring schedule with timezone](../recipes/recurring-schedule-with-timezone.md)
+See the [Recurring schedule with timezone](../using/schedules.md)
 recipe. Recurring schedules require the [BTU Scheduler](../scheduler/index.md) daemon to be
 running.
 
@@ -75,5 +75,5 @@ running.
 - **Submit** before running; **Run via RQ Worker** enqueues it like a scheduled run would.
 - The **BTU Task Log** captures printed output *and* the return value, plus status and timing.
 
-Next: [Writing task functions](../guides/writing-task-functions.md) for your own code, or the
-[BTU Task guide](../guides/desk/task.md) for every field on the form.
+Next: [Writing task functions](../writing-task-functions.md) for your own code, or the
+[BTU Task guide](../using/tasks.md) for every field on the form.

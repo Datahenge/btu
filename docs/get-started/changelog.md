@@ -104,7 +104,7 @@ BTU for Frappe v16. Includes everything in 15.2.0 below.
 ### Added
 
 - **Per-schedule time zones** — Each BTU Task Schedule can specify its own IANA time zone.
-- **Scheduler Redis RPC** — See [Redis RPC protocol](../scheduler/redis-rpc.md).
+- **Scheduler Redis RPC** — See [Redis RPC protocol](../internals/redis-rpc.md).
 - **Documentation** — MkDocs site at [btu.datahenge.com](https://btu.datahenge.com/), technical design, ADRs.
 - **Repository layout** — Shared utilities, samples, diagnostics.
 - **Contributor tooling** — `AGENTS.md`, VS Code workspace, Ruff.
