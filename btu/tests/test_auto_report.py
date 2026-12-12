@@ -130,7 +130,7 @@ class TestSlackTarget(unittest.TestCase):
 			target.send()
 		kwargs = send.call_args.kwargs
 		self.assertEqual(kwargs["webhook_url"], "Ops channel")
-		self.assertIn("1 rows", kwargs["message"])
+		self.assertIn("1 row,", kwargs["message"])
 		self.assertEqual((kwargs["reference_doctype"], kwargs["reference_name"]), ("Report", "ToDo"))
 
 	def test_slack_error_raises(self) -> None:

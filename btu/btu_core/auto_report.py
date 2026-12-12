@@ -309,8 +309,9 @@ class DeliveryTarget:
 		from frappe.integrations.doctype.slack_webhook_url.slack_webhook_url import send_slack_message
 
 		row_count = len(self.report_content["rows"])
-		message = _("Report {0}: {1} rows, as of {2}.").format(
-			self.report_key, row_count, global_date_format(now()) + " " + format_time(now())
+		rows = _("1 row") if row_count == 1 else _("{0} rows").format(row_count)
+		message = _("Report {0}: {1}, as of {2}.").format(
+			self.report_key, rows, global_date_format(now()) + " " + format_time(now())
 		)
 		result = send_slack_message(
 			webhook_url=self.target_details,
