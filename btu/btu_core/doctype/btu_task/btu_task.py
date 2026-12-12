@@ -16,6 +16,7 @@ from typing import Any
 
 # Frappe
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 # BTU
@@ -25,6 +26,7 @@ from btu.btu_core.form_options import validate_rq_queue_name
 from btu.btu_core.task_defaults import (
 	TASK_DEFAULT_FIELDS,
 	apply_task_defaults_from_configuration,
+	effective_max_task_duration,
 	get_task_defaults_from_configuration,
 )
 
@@ -97,6 +99,10 @@ class BTUTask(Document):
 		if not callable(result):
 			raise RuntimeError(f"The function string '{self.function_string}' is not a callable function.")
 		return result
+
+	def onload(self) -> None:
+		"""Tell the form about an In-Progress run, since it blocks new runs of this Task."""
+		self.set_onload("btu_active_run", active_run_info(self.name, self.max_task_duration))
 
 	def validate(self, debug: bool = False) -> None:
 		"""Validate that the configured Python function exists."""
@@ -304,7 +310,16 @@ class BTUTask(Document):
 		if not self._can_run_on_webserver():
 			return
 
-		self.push_task_into_queue()
+		blocking_log = self.push_task_into_queue()
+		if blocking_log:
+			message = _(
+				"Not queued: the previous run of this Task is still In-Progress (BTU Task Log {0}). "
+				"BTU runs one at a time per Task, and marks a stuck run Timeout after Max Task Duration."
+			).format(blocking_log)
+			if not quiet:
+				frappe.msgprint(message, indicator="orange")
+			print(message)
+			return
 
 		message = (
 			f"BTU Task {self.name} has been submitted to the Redis Queue. No callback alerts are possible."
@@ -318,8 +333,11 @@ class BTUTask(Document):
 		self,
 		schedule_id: str | None = None,
 		extra_arguments: dict[str, Any] | None = None,
-	) -> None:
-		"""Enqueue this BTU Task for execution by the next available RQ worker."""
+	) -> str | None:
+		"""Enqueue this BTU Task for an RQ worker.
+
+		Returns None when queued, or the name of the In-Progress BTU Task Log that blocked it.
+		"""
 		import uuid
 
 		from btu.btu_core.task_runner import on_btu_task_failure
@@ -329,13 +347,13 @@ class BTUTask(Document):
 			frappe.logger("btu").warning(
 				"Task %s already has an In-Progress log (%s); skipping enqueue.", self.name, existing_log
 			)
-			return
+			return existing_log
 
 		rq_job_id = uuid.uuid4().hex
 		frappe.enqueue(
 			method="btu.btu_core.task_runner.run_task_by_id",
 			queue=self.queue_name,
-			timeout=self.max_task_duration or 3600,
+			timeout=effective_max_task_duration(self.max_task_duration),
 			is_async=True,
 			on_failure=on_btu_task_failure,
 			job_id=rq_job_id,
@@ -345,6 +363,24 @@ class BTUTask(Document):
 			extra_arguments=extra_arguments,
 			rq_job_id=rq_job_id,
 		)
+		return None
+
+
+def active_run_info(task_id: str, max_task_duration: object) -> dict[str, Any] | None:
+	"""Describe the In-Progress BTU Task Log of task_id (it blocks new runs), or None."""
+	row = frappe.db.get_value(
+		"BTU Task Log",
+		{"task": task_id, "success_fail": "In-Progress"},
+		["name", "creation"],
+		as_dict=True,
+	)
+	if not row:
+		return None
+	return {
+		"log": row.name,
+		"started": str(row.creation),
+		"max_task_duration": effective_max_task_duration(max_task_duration),
+	}
 
 
 def _task_has_active_log(task_id: str) -> str | None:

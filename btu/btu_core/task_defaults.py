@@ -35,6 +35,21 @@ def get_task_defaults_from_configuration(config: Document | None = None) -> dict
 	}
 
 
+def effective_max_task_duration(task_value: object) -> int:
+	"""Seconds a run may take: the Task's own value if positive, else BTU Configuration's (else 600).
+
+	A blank Int field is stored as 0. Every place that needs the limit (the RQ job timeout, and the
+	In-Progress log timeout check) uses this one fallback, so they always agree.
+	"""
+	seconds = cint(task_value)
+	if seconds > 0:
+		return seconds
+	return (
+		cint(frappe.db.get_single_value("BTU Configuration", "max_task_duration"))
+		or TASK_DOCTYPE_FIELD_DEFAULTS["max_task_duration"]
+	)
+
+
 def apply_task_defaults_from_configuration(
 	task: Document,
 	config: Document | None = None,

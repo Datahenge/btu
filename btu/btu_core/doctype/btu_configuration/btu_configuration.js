@@ -11,6 +11,18 @@ frappe.ui.form.on('BTU Configuration', {
 		frm.events.add_button_describe_job(frm);
 		frm.events.add_button_delete_failed_jobs(frm);
 		frm.events.show_scheduler_status(frm);
+		frm.events.show_frappe_scheduler_warning(frm);
+	}
+
+	,show_frappe_scheduler_warning: function (frm) {
+		// BTU marks stuck runs Timeout from Frappe's own scheduler. If it's off, say so.
+		if (!(frm.doc.__onload || {}).frappe_scheduler_inactive) {
+			return;
+		}
+		frm.set_intro(
+			__("Frappe's scheduler is not running on this site (disabled, paused, or in maintenance mode). BTU uses it to mark stuck runs as Timeout; without it, a crashed run stays In-Progress and blocks later runs of its Task. Enable it with: bench --site {0} enable-scheduler", [frappe.boot.sitename || 'YOUR_SITE']),
+			'orange'
+		);
 	}
 
 	,show_scheduler_status: function (frm) {

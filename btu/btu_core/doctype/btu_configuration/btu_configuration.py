@@ -25,6 +25,7 @@ class BTUConfiguration(Document):
 		from btu.btu_api.scheduler import scheduler_status
 
 		self.set_onload("btu_scheduler_status", scheduler_status())
+		self.set_onload("frappe_scheduler_inactive", _frappe_scheduler_inactive())
 
 	def validate(self) -> None:
 		"""Warn, without blocking, when no Default Email Account is configured."""
@@ -94,3 +95,14 @@ class BTUConfiguration(Document):
 
 		message = reload_timezone_cache()
 		frappe.msgprint(message)
+
+
+def _frappe_scheduler_inactive() -> bool:
+	"""True when Frappe's own scheduler isn't running on this site.
+
+	BTU's timeout check (check_in_progress_logs_for_timeout) runs from Frappe's scheduler. Without
+	it, a crashed run stays In-Progress forever, and blocks every later run of its Task.
+	"""
+	from frappe.utils.scheduler import is_scheduler_inactive
+
+	return bool(is_scheduler_inactive(verbose=False))
