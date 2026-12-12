@@ -202,6 +202,24 @@ inconsistency; **Low** = tidy-up.
     dialog replaced it. The test can't even be imported. Rewrite it for the dialog's code, or
     delete it.
 
+31. **The scheduler can't tell it reached the wrong site.** *(Medium)* Found while testing
+    (2026-12-12). Frappe's development web server (`bench serve`, used by `bench start`) serves
+    only the bench's **default site** and ignores the `Host` header; production (nginx and
+    gunicorn) routes by `Host`. So on a development bench with two sites, the scheduler's requests
+    for site B reach site A, and its token fails with a bare 401. Suggestions: (a) btu_scheduler_py
+    logs a hint on 401 ("is the web server serving site X? `bench serve` only serves the default
+    site; use `bench --site X serve`"); (b) a small BTU endpoint returns the site name and the
+    signed-in user, so the scheduler logs "connected to site X as Y" at startup and refuses to run
+    if the site isn't the one in `WEBSERVER_HOST_HEADER`.
+
+32. **Document local testing traps for contributors and agents.** *(Low)* Put in `AGENTS.md` (or
+    `dev-docs/`): run a test site with `bench --site <site> serve --port <port>` when the bench
+    has other sites; set System Settings' time zone **before** anything else on a new site
+    (`bench new-site` without the setup wizard leaves it blank, Frappe silently uses Asia/Kolkata,
+    and its Scheduled Job Types get timestamps hours off, so no Frappe job runs); and Frappe's
+    scheduler takes a per-bench lock file (`config/scheduler_process`) and exits silently if
+    another process holds it.
+
 **`temporal-lib` replacement status:** implemented on branch `refactor/temporal` (`ebc2d58`),
 built on the three fix branches. Not merged.
 
