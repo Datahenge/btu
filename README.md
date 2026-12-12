@@ -40,10 +40,13 @@ The older Rust scheduler is [retired](https://btu.datahenge.com/internals/legacy
 | | `version-16` branch | `version-15` branch |
 |---|---|---|
 | Frappe Framework | v16 | v15 |
-| Database | MariaDB or PostgreSQL | MariaDB or PostgreSQL |
+| Database | MariaDB or PostgreSQL | MariaDB (see note) |
 | BTU Scheduler | its `version-16` branch | its `version-15` branch |
 
 ERPNext is optional. The BTU Scheduler needs Python 3.11 or newer.
+
+Note: `version-15` also contains PostgreSQL code, written for one deployment that ran forked Frappe
+and ERPNext repositories to get PostgreSQL support early. On standard Frappe v15, use MariaDB.
 
 ## Installation
 
