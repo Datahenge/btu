@@ -9,11 +9,14 @@ inconsistency; **Low** = tidy-up.
 
 ## Bugs and silent failures
 
-1. **Report delivery: `File` and `Slack` do nothing.** *(High)*
-   `btu/btu_core/auto_report.py`: `DeliveryTarget.valid_target_types` accepts `Email`, `File`,
-   `Slack`, but `send()` only handles `Email`. A `File` or `Slack` target passes validation and
-   silently delivers nothing. Either implement them, or reject them in `validate_target_type()`
-   until they exist. (The docs now say only Email works.)
+1. **Report delivery: `File` and `Slack` don't work.** *(High)* **Fixed on branch
+   `fix/report-delivery` (`86b7c25`), not merged.**
+   *Correction (2026-12-12): first written as "passes validation and silently delivers nothing".
+   Actually `validate_target_details()` raised "Unhandled target type", so a report with either
+   target failed.* Brian chose to implement them: File saves a private File in a File Manager
+   folder; Slack posts a summary through a **Slack Webhook URL** record. PDF output is not
+   included (Frappe v16 has `get_pdf()`, which uses wkhtmltopdf, and a Chrome generator; a PDF
+   format could use the latter).
 
 2. **"Run only from Workers" isn't enforced.** *(Medium)*
    BTU Task field `run_only_as_worker` is set by `create_and_run_one_shot()` and the Subtask code,
@@ -21,6 +24,7 @@ inconsistency; **Low** = tidy-up.
    or remove the field.
 
 3. **Run Later poll: no status re-check after locking a row.** *(Medium, defense in depth)*
+   **Fixed on branch `fix/run-later` (`356a44c`), not merged.**
    `run_later._run_tasks_from_sql_database()` lists `Pending Future` rows, then locks each with
    `get_doc(..., for_update=True)`, but never re-checks `execution_status` after the lock. The
    advisory lock (commit `1c35f78`) stops overlapping polls, which was the real cause of double
@@ -34,6 +38,8 @@ inconsistency; **Low** = tidy-up.
    seed the cache from recent BTU Task Logs at startup.
 
 13. **A stuck In-Progress log silently blocks every future run of that Task.** *(High)*
+    **Fixed on branch `fix/stuck-runs` (`f0ed692`), not merged:** banner on the Task form; Run via
+    RQ Worker says "Not queued"; scheduled skips flagged in the endpoint response.
     Before enqueueing, both run paths (`btu_task.py` and `enqueue_for_next_available_worker` in
     `btu_api/endpoints.py`) skip the run if the Task already has an In-Progress log, and only
     write a warning to the server log. If a worker dies mid-run, the log stays In-Progress until
@@ -55,6 +61,7 @@ inconsistency; **Low** = tidy-up.
     drop the `ast.literal_eval` fallback; it hasn't happened yet.)
 
 16. **Run Later marks failed work as Success, so it never retries a failure.** *(High)*
+    **Fixed on branch `fix/run-later` (`356a44c`), not merged.**
     `wrapped_function.enqueued_run_later_instance()` runs the work through
     `run_task_on_webserver()` (existing Task) or `create_and_run_one_shot()` (new Task). Both catch
     the task's own exceptions, write a Task Log with Failed, and *return* normally. The Run Later
@@ -64,7 +71,8 @@ inconsistency; **Low** = tidy-up.
     mandatory arguments): no log at all, and the row says Success. Fix: use the returned success
     flag to set Last Result and decide on retry.
 
-17. **Run Later: "Retry Until" probably raises a TypeError.** *(High if confirmed; not tested)*
+17. **Run Later: "Retry Until" raises a TypeError.** *(High)* **Confirmed by unit test, and fixed on
+    branch `fix/run-later` (`6b3ccb2`), not merged.**
     `BTURunLater.can_retry()` compares `self.retry_until` (a naive datetime from the database)
     with `get_system_datetime_now()` (timezone-aware). In Python, comparing naive and aware
     datetimes raises `TypeError`. So setting **Retry Until** likely breaks the retry check: in the
@@ -72,7 +80,9 @@ inconsistency; **Low** = tidy-up.
     `enqueued_run_later_instance` it's raised from inside the `except` block. Needs a quick test on
     a real site. Elsewhere BTU uses `make_datetime_naive()` for exactly this comparison.
 
-18. **Run Later retries forever by default.** *(Medium)*
+18. **Run Later retries forever by default.** *(Medium)* **Fixed on branch `fix/run-later`
+    (`356a44c`), not merged.** Brian's decision (2026-12-12): with Retry Until blank, retry for
+    24 hours after Hold Until, then Abandoned.
     With **Retry Until** blank and **Do not retry** unticked, `can_retry()` always returns True,
     so a row that fails to start is retried every poll, indefinitely. Consider a default retry
     limit or window.
@@ -91,6 +101,7 @@ inconsistency; **Low** = tidy-up.
    wrong.
 
 6. **Max Task Duration of 0 marks healthy runs as Timeout.** *(Medium)*
+   **Fixed on branch `fix/stuck-runs` (`f0ed692`), not merged.**
    New Tasks get BTU Configuration's value (default 600). But a blank Int field is stored as 0.
    With 0, both enqueue paths (`btu_task.py`, `btu_api/endpoints.py`) give the worker a
    3600-second timeout, while `check_in_progress_logs_for_timeout` (`btu_task_log.py`) compares
@@ -101,6 +112,7 @@ inconsistency; **Low** = tidy-up.
    three places; validate Max Task Duration > 0; skip (and log) a bad row instead of raising.
 
 7. **Timeout housekeeping depends on Frappe's own scheduler.** *(Medium)*
+   **Fixed (warning added) on branch `fix/stuck-runs` (`f0ed692`), not merged.**
    `check_in_progress_logs_for_timeout` runs from `scheduler_events` in `hooks.py`. If a site has
    Frappe's scheduler disabled (common on some test sites), logs stay In-Progress forever.
    BTU Configuration could warn when Frappe's scheduler is disabled.
@@ -164,3 +176,25 @@ inconsistency; **Low** = tidy-up.
     The old Installation page used `pip install -e ".[direct]"`; Install scheduler used
     `pip install -e .`, which has no SQL drivers, so direct mode fails at startup. The docs
     refactor reconciles them, but `btu_scheduler_py`'s README is worth checking too.
+
+## Found while fixing (2026-12-12)
+
+26. **Timeout detection has been broken since 2025-05-04.** *(High)* **Fixed on branch
+    `fix/stuck-runs` (`f0ed692`), not merged. Also present on `version-15`.**
+    Commit `2b86d3c` inverted a condition in `check_in_progress_logs_for_timeout()`: it subtracted
+    a naive `creation` from a timezone-aware "now", which raises `TypeError` at the first
+    In-Progress log. So no log has been marked Timeout since then, and with note 13, a crashed
+    run blocks its Task permanently.
+
+27. **CSV and XLSX report emails had a garbage body.** *(Medium)* **Fixed on branch
+    `fix/report-delivery` (`86b7c25`), not merged.** `send()` passed the attachment's content
+    into the HTML template as its *columns*.
+
+28. **Run via RQ Worker said "submitted" when the run was skipped.** *(Medium)* **Fixed on branch
+    `fix/stuck-runs` (`f0ed692`), not merged.**
+
+### Docs to update once the fix branches merge
+- Report delivery: File and Slack targets (folder and Slack Webhook URL in `target_details`).
+- Run Later: the 24-hour default retry window; failed work is now retried.
+- Troubleshooting and Tasks: the Task form banner, the "Not queued" message, and the BTU
+  Configuration warning about Frappe's scheduler.

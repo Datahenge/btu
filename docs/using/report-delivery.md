@@ -26,7 +26,7 @@ Each target is a dictionary:
 
 | Key | Values | What it is |
 |-----|--------|------------|
-| `target_type` | `Email` | Where to send it. `File` and `Slack` are accepted, but not implemented yet: they deliver nothing. |
+| `target_type` | `Email` | Where to send it. `File` and `Slack` aren't implemented yet: a report that uses either one fails. |
 | `target_details` | string | Email addresses, separated by commas. |
 | `report_format` | `HTML`, `XLSX`, or `CSV` | HTML goes in the email body. XLSX and CSV arrive as an attachment, with an HTML table in the body. |
 
