@@ -17,7 +17,7 @@ Path: `$XDG_CONFIG_HOME/btu-scheduler/.env` or `~/.config/btu-scheduler/.env`.
 Set the same variables in the process environment (systemd `EnvironmentFile=`, Docker/Compose
 `environment:`, or Kubernetes env). **Process environment always overrides** the `.env` file —
 see [Run the scheduler](run-scheduler.md) for a systemd example and
-[docker/](https://github.com/Datahenge/btu_scheduler_py/tree/main/docker) in the repo for a
+[docker/](https://github.com/Datahenge/btu_scheduler_py/tree/version-16/docker) in the repo for a
 Compose example.
 
 ## Connectivity mode

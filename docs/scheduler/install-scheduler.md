@@ -34,7 +34,7 @@ repository. It installs `uv` if missing, installs BTU Scheduler, creates the ded
 + enables the systemd service described in [Run the scheduler](run-scheduler.md).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Datahenge/btu_scheduler_py/main/scripts/install-vps.sh \
+curl -fsSL https://raw.githubusercontent.com/Datahenge/btu_scheduler_py/version-16/scripts/install-vps.sh \
   -o install-vps.sh
 chmod +x install-vps.sh
 sudo ./install-vps.sh

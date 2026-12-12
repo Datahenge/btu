@@ -70,4 +70,4 @@ Recipients here are merged with the Default Email Recipients in BTU Configuratio
 
 ## Samples
 
-See [`btu/samples/`](https://github.com/Datahenge/btu/tree/main/btu/samples) in the app repository for example target functions.
+See [`btu/samples/`](https://github.com/Datahenge/btu/tree/version-16/btu/samples) in the app repository for example target functions.
