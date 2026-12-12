@@ -28,6 +28,21 @@ If both work, the problem is in one Task or Schedule. If the first fails, see
 - **Has the scheduler heard about your change?** Click **Resubmit all Task Schedules** in
   BTU Configuration.
 
+## The scheduler logs "Waiting for the Frappe web server"
+
+At startup, the scheduler checks which Frappe site it reached. If the web server isn't answering yet,
+it retries every 5 seconds for up to `BTU_SCHEDULER_STARTUP_WAIT_SECS` (2 minutes by default). That's
+normal when the scheduler starts at the same moment as the bench, for example from the bench's
+`Procfile` under `bench start`.
+
+If the wait runs out: in **direct mode** the scheduler carries on, with a warning, and queues Tasks
+once the web server answers; in **webserver mode** it stops. Check that the web server is running,
+and that `BTU_SCHEDULER_WEBSERVER_IP` and `BTU_SCHEDULER_WEBSERVER_PORT` point at it.
+
+A definite failure (the wrong site, a rejected token, a missing role) works the same way: **direct
+mode** logs "Frappe site check failed" and keeps running, but can't queue Tasks until it's fixed;
+**webserver mode** stops. Either way, the log says what's wrong.
+
 ## The scheduler gets "401" from the site
 
 The site rejected the scheduler's API token. Check, in order:

@@ -71,6 +71,7 @@ Scheduled Tasks don't run as this User. They run as **BTU Configuration → Run 
 | `BTU_SCHEDULER_CONNECTIVITY_MODE` | `direct` | `direct` or `webserver` |
 | `BTU_SCHEDULER_WEBSERVER_HOST_HEADER` | unset | The site name, sent as the `Host` header. Needed when the bench serves more than one site, or when you connect by service name. |
 | `BTU_SCHEDULER_RQ_PASSWORD` | unset | Redis password, if Redis needs one (direct mode) |
+| `BTU_SCHEDULER_STARTUP_WAIT_SECS` | `120` | At startup, how long to keep retrying while the Frappe web server can't be reached (for example, when the scheduler starts at the same moment as the bench). |
 | `BTU_SCHEDULER_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` |
 | `BTU_SCHEDULER_TRACING_LEVEL` | unset | Old name for `LOG_LEVEL` |
 
