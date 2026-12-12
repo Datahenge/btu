@@ -120,8 +120,9 @@ class TaskComponentWrapper:
 
 	def function_payload(self) -> None:  # pylint: disable=too-many-locals, too-many-statements
 		"""Resolve the callable, capture stdout, and update the BTU Task Log."""
-		from btu import Result, get_system_datetime_now, make_datetime_naive
+		from btu import Result, get_system_datetime_now
 		from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
+		from btu.temporal import site_now_naive
 
 		if not getattr(frappe.local, "initialised", None):
 			frappe.init(site=self.frappe_site_name)
@@ -136,9 +137,7 @@ class TaskComponentWrapper:
 		logger.info("Calling function '%s'", get_function_name(self.function_path))
 		logger.debug("Keyword arguments: %s", self.kwarg_dict)
 
-		start_datetime = make_datetime_naive(
-			get_system_datetime_now()
-		)  # Recording this in the System Time Zone
+		start_datetime = site_now_naive()  # naive, in the site's time zone, like Frappe Datetime fields
 		self.create_new_log(start_datetime)  # Create a new BTU Task Log, with a status of "In Progress"
 		execution_start = time.time()
 

@@ -4,6 +4,31 @@ All notable changes to Background Tasks Unleashed (BTU) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Report delivery to File and Slack:** a `File` target saves the report as a private file in a File Manager folder; a `Slack` target posts a one-line summary through a **Slack Webhook URL** record. Both target types were listed before, but any report that used one failed.
+- **Visible skipped runs:** while an In-Progress run blocks a Task, the Task form shows a banner naming the log, and **Run via RQ Worker** says "Not queued" (it used to say "submitted").
+- **BTU Configuration warns when Frappe's scheduler isn't running,** since BTU's timeout check depends on it.
+- **`btu/temporal.py`:** BTU's own date and time functions, plus `to_site_naive()`, `site_now_naive()`, and `site_timezone()`.
+
+### Changed
+
+- **`temporal-lib` is no longer a dependency** (nor the six packages it brought). Its functions are now in `btu/temporal.py`, and `pytz` is replaced by `zoneinfo`.
+- **Stricter date functions** (`btu.make_datetime_naive()`, `btu.iso_string_to_date()`, `btu.date_to_iso_string()`, `validate_datatype()`): they raise on input they used to accept quietly. `make_datetime_naive()` refuses a naive value, or one not in the site's time zone; `iso_string_to_date()` raises on empty or invalid input instead of returning `None`; `date_to_iso_string()` refuses a `datetime`; `validate_datatype()` always checks (it was a no-op unless `TEMPORAL_TYPE_CHECKING` was set).
+- **`btu.get_system_timezone()` returns a `ZoneInfo`,** not a pytz zone.
+- **Run Later retries:** with **Retry Until** blank, a failed row is retried for 24 hours after **Hold Until**, then marked Abandoned (it used to retry forever).
+- **One Max Task Duration fallback:** a blank value uses BTU Configuration's (else 600 seconds) for both the worker's time limit and the timeout check.
+
+### Fixed
+
+- **The In-Progress timeout check had failed since 2025-05-04:** no log was marked Timeout, so a crashed run blocked its Task for good. Also fixed on `version-15`.
+- **Run Later marked failed work as Success,** so it was never retried. New One-Shot work now runs in the worker that picked up the row, instead of being queued again for another one.
+- **Run Later "Retry Until" raised a `TypeError`.**
+- **CSV and XLSX report emails had a garbled body.**
+- **"List Failed RQ Jobs" could fail** on a job that never started.
+
 ## [16.1.0] - 2026-11-21
 
 Webserver connectivity mode is released. It has been running in production on a Frappe v16 implementation.

@@ -13,7 +13,8 @@ from btu.btu_core.doctype.btu_run_later.btu_run_later import BTURunLater
 
 # A fixed "now" in the site's time zone, timezone-aware, like get_system_datetime_now() returns.
 NOW = datetime(2026, 12, 12, 9, 0, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
-NOW_PATH = "btu.btu_core.doctype.btu_run_later.btu_run_later.get_system_datetime_now"
+NOW_PATH = "btu.btu_core.doctype.btu_run_later.btu_run_later.site_now_naive"
+ZONE_PATH = "btu.temporal.site_timezone"  # used by to_site_naive() for aware values
 
 
 def _row(**fields: object) -> SimpleNamespace:
@@ -28,7 +29,10 @@ class TestCanRetry(unittest.TestCase):
 	"""BTURunLater.can_retry() with the value types Frappe actually loads."""
 
 	def can_retry(self, row: SimpleNamespace) -> bool:
-		with patch(NOW_PATH, return_value=NOW):
+		with (
+			patch(NOW_PATH, return_value=NOW.replace(tzinfo=None)),
+			patch(ZONE_PATH, return_value=NOW.tzinfo),
+		):
 			return BTURunLater.can_retry(row)
 
 	def test_no_dates_at_all_means_retry(self) -> None:

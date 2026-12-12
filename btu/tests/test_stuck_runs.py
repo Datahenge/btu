@@ -61,7 +61,8 @@ class TestTimeoutCheck(unittest.TestCase):
 
 		with (
 			patch(f"{LOG}.frappe") as fake_frappe,
-			patch(f"{LOG}.get_system_datetime_now", return_value=NOW),
+			patch(f"{LOG}.site_now_naive", return_value=NOW.replace(tzinfo=None)),
+			patch("btu.temporal.site_timezone", return_value=NOW.tzinfo),
 			patch(f"{LOG}.effective_max_task_duration", side_effect=lambda v: v or 600),
 		):
 			fake_frappe.get_list.return_value = list(logs)

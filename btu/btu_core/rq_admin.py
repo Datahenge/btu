@@ -9,9 +9,8 @@ import frappe
 from frappe.utils.background_jobs import get_redis_conn
 from rq import Queue
 from rq.job import Job
-from temporal_lib.tlib_types import datetime_to_iso_string
 
-from btu.utils.datetime import iso_string_to_date
+from btu.temporal import datetime_to_iso_string, iso_string_to_date
 from btu.utils.messaging import print_both
 
 
@@ -19,7 +18,7 @@ def rq_job_to_dict(rq_job: Job) -> dict[str, Any]:
 	"""Build a display-friendly dictionary from an RQ Job."""
 	return {
 		"job_id": rq_job._id,  # pylint: disable=protected-access
-		"created_at": datetime_to_iso_string(rq_job.created_at),
+		"created_at": datetime_to_iso_string(rq_job.created_at) if rq_job.created_at else None,
 		"function_name": rq_job.func_name,
 		"instance": rq_job._instance,  # pylint: disable=protected-access
 		"description": rq_job.description,
@@ -39,7 +38,8 @@ def rq_job_to_dict(rq_job: Job) -> dict[str, Any]:
 		"retries_left": rq_job.retries_left,
 		"retry_intervals": rq_job.retry_intervals,
 		"redis_server_version": rq_job.redis_server_version,
-		"last_heartbeat": datetime_to_iso_string(rq_job.last_heartbeat),
+		# A job that never started has no heartbeat.
+		"last_heartbeat": datetime_to_iso_string(rq_job.last_heartbeat) if rq_job.last_heartbeat else None,
 	}
 
 

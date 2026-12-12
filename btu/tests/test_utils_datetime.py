@@ -1,9 +1,10 @@
-"""Tests for btu.utils.datetime adapters over temporal-lib."""
+"""Tests for btu.utils.datetime, the compatibility layer over btu.temporal."""
 
 from __future__ import annotations
 
 import unittest
 from datetime import date, datetime
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from btu.utils.datetime import (
@@ -19,8 +20,10 @@ class TestDatetimeAdapters(unittest.TestCase):
 		self.assertEqual(date_to_iso_string(date(2024, 3, 15)), "2024-03-15")
 
 	def test_make_datetime_naive_delegates(self) -> None:
+		# make_datetime_naive() now requires the value to be in the site's time zone; here it is UTC.
 		aware = datetime(2024, 3, 15, 12, 0, tzinfo=ZoneInfo("UTC"))
-		naive = make_datetime_naive(aware)
+		with patch("btu.temporal.site_timezone", return_value=ZoneInfo("UTC")):
+			naive = make_datetime_naive(aware)
 		self.assertIsNone(naive.tzinfo)
 		self.assertEqual(naive, datetime(2024, 3, 15, 12, 0))
 
