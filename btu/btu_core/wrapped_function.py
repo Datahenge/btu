@@ -4,7 +4,7 @@ import json
 
 import frappe
 
-from btu.btu_core.doctype.btu_task.btu_task import create_and_run_one_shot
+from btu.btu_core.doctype.btu_task.btu_task import create_one_shot_task
 
 
 def enqueued_run_later_instance(run_later_key: str) -> None:
@@ -27,16 +27,17 @@ def enqueued_run_later_instance(run_later_key: str) -> None:
 			frappe.logger("btu").info(
 				"Creating and running a One-Shot task in the current thread of execution."
 			)
-			# Run a One-Shot task, but don't enqueue...we're already in one.
+			# Create a One-Shot Task and run it here: we're already in a worker. (Queueing it would
+			# hand it to another worker, and this row would be judged before that run even started.)
 			raw_arguments = doc_run_later.btu_task_arguments
 			arguments = json.loads(raw_arguments) if raw_arguments else {}
-			task_name = create_and_run_one_shot(
+			doc_task = create_one_shot_task(
 				short_description=doc_run_later.new_task_name,
 				function_path=doc_run_later.new_task_function_path,
 				arguments=arguments,
 				queue_name=None,
 			)
-			succeeded, log_name = _latest_log_result(task_name)
+			_function_name, succeeded, log_name = doc_task.run_task_on_webserver()
 
 		# NOTE: Commits could have just happened, which will undo my Locks.
 
@@ -61,17 +62,3 @@ def enqueued_run_later_instance(run_later_key: str) -> None:
 		doc_run_later.save()
 	finally:
 		frappe.db.commit()
-
-
-def _latest_log_result(task_name: str) -> tuple[bool, str | None]:
-	"""Return (succeeded, log name) for the most recent BTU Task Log of task_name."""
-	row = frappe.db.get_value(
-		"BTU Task Log",
-		{"task": task_name},
-		["name", "success_fail"],
-		order_by="creation desc",
-		as_dict=True,
-	)
-	if not row:
-		return False, None
-	return row.success_fail == "Success", row.name

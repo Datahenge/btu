@@ -6,7 +6,7 @@
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
 from btu.btu_core.doctype.btu_run_later.btu_run_later import BTURunLater
@@ -82,7 +82,7 @@ class _FakeRunLater(SimpleNamespace):
 		self.saved = True
 
 
-def _run(row: _FakeRunLater, *, task_result=None, one_shot_log=None, raises=None, can_retry=True):
+def _run(row: _FakeRunLater, *, task_result=None, new_task_result=None, raises=None, can_retry=True):
 	"""Run enqueued_run_later_instance() against a fake row, with Frappe mocked out."""
 	from btu.btu_core import wrapped_function
 
@@ -98,11 +98,14 @@ def _run(row: _FakeRunLater, *, task_result=None, one_shot_log=None, raises=None
 	# module's whole `frappe` reference is replaced.
 	with (
 		patch(f"{WF}.frappe") as fake_frappe,
-		patch(f"{WF}.create_and_run_one_shot", return_value="BTU-000000009"),
+		patch(
+			f"{WF}.create_one_shot_task",
+			return_value=SimpleNamespace(run_task_on_webserver=lambda: new_task_result),
+		) as create,
 	):
 		fake_frappe.get_doc.side_effect = get_doc
-		fake_frappe.db.get_value.return_value = one_shot_log
 		wrapped_function.enqueued_run_later_instance("BTU-RL-1")
+	row.create_calls = create.call_args_list
 	return row
 
 
@@ -144,18 +147,43 @@ class TestEnqueuedRunLaterInstance(unittest.TestCase):
 		)
 
 	def test_new_task_success(self) -> None:
-		log = SimpleNamespace(name="LOG-9", success_fail="Success")
-		row = _run(self._new_task_row(), one_shot_log=log)
+		row = _run(self._new_task_row(), new_task_result=("f", True, "LOG-9"))
 		self.assertEqual((row.last_result, row.execution_status), ("Success", "Completed"))
 
 	def test_new_task_failure(self) -> None:
-		log = SimpleNamespace(name="LOG-9", success_fail="Failed")
-		row = _run(self._new_task_row(), one_shot_log=log)
+		row = _run(self._new_task_row(), new_task_result=("f", False, "LOG-9"))
 		self.assertEqual((row.last_result, row.execution_status), ("Error", "Pending Future"))
 
-	def test_new_task_no_log(self) -> None:
-		row = _run(self._new_task_row(), one_shot_log=None)
-		self.assertEqual(row.last_result, "Error")
+	def test_new_task_is_created_without_a_queue(self) -> None:
+		# It must run here, in this worker, not be queued for another one.
+		row = _run(self._new_task_row(), new_task_result=("f", True, "LOG-9"))
+		self.assertIsNone(row.create_calls[0].kwargs["queue_name"])
+
+
+class TestCreateAndRunOneShot(unittest.TestCase):
+	"""queue_name=None must run in-process, even though the new Task's queue gets a default."""
+
+	BT = "btu.btu_core.doctype.btu_task.btu_task"
+
+	def _call(self, queue_name):
+		from btu.btu_core.doctype.btu_task import btu_task
+
+		task = MagicMock()
+		task.name = "BTU-1"
+		task.queue_name = "default"  # filled in from BTU Configuration by before_insert()
+		with patch(f"{self.BT}.create_one_shot_task", return_value=task):
+			btu_task.create_and_run_one_shot("x", "myapp.f", {}, queue_name=queue_name)
+		return task
+
+	def test_no_queue_runs_in_process(self) -> None:
+		task = self._call(None)
+		task.run_task_on_webserver.assert_called_once()
+		task.submit_to_queue.assert_not_called()
+
+	def test_queue_is_queued(self) -> None:
+		task = self._call("short")
+		task.submit_to_queue.assert_called_once()
+		task.run_task_on_webserver.assert_not_called()
 
 
 if __name__ == "__main__":
