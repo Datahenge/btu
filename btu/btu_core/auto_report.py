@@ -13,6 +13,7 @@ from frappe.utils import (
 	get_url_to_report,
 	global_date_format,
 	now,
+	now_datetime,
 	validate_email_address,
 )
 from frappe.utils.csvutils import to_csv
@@ -182,7 +183,25 @@ class DeliveryTarget:
 			)
 
 	def validate_target_details(self) -> list[str]:
-		"""Validate and return parsed email recipients for Email targets."""
+		"""Validate target_details for this target type; return parsed email recipients for Email."""
+		if self.target_type == "File":
+			if not _folder_exists(self.file_folder()):
+				frappe.throw(
+					_("Folder {0} does not exist in the File Manager.").format(
+						frappe.bold(self.file_folder())
+					)
+				)
+			return []
+
+		if self.target_type == "Slack":
+			if not self.target_details or not _slack_webhook_exists(self.target_details):
+				frappe.throw(
+					_("{0} is not a Slack Webhook URL record.").format(
+						frappe.bold(self.target_details or "(blank)")
+					)
+				)
+			return []
+
 		if self.target_type == "Email":
 			recipients = self.target_details.replace(
 				",", ";"
@@ -201,9 +220,15 @@ class DeliveryTarget:
 		"""Return the validated list of email recipients."""
 		return self.validate_target_details()
 
-	def get_file_name(self) -> str:
-		"""Return a filesystem-safe attachment filename for this report."""
+	def file_folder(self) -> str:
+		"""For File targets: the File Manager folder to save into ("Home" when blank)."""
+		return (self.target_details or "").strip() or "Home"
+
+	def get_file_name(self, timestamped: bool = False) -> str:
+		"""Return a filesystem-safe filename for this report, optionally with a timestamp."""
 		prefix = self.report_key.replace(" ", "-").replace("/", "-")
+		if timestamped:
+			prefix += "-" + now_datetime().strftime("%Y%m%d-%H%M%S")
 		suffix = self.report_format.lower()
 		return f"{prefix}.{suffix}"
 
@@ -232,30 +257,80 @@ class DeliveryTarget:
 		return None
 
 	def send(self) -> None:
-		"""Deliver the generated report to the configured target."""
-		# TODO: Send for different target destinations, not just frappe.sendmail
-
-		email_content = self.generate_output()
-		if not email_content:
+		"""Deliver the generated report to the configured target. Empty reports are not sent."""
+		content = self.generate_output()
+		if not content:
 			return  # do not transmit empty reports
 
+		if self.target_type == "Email":
+			self._send_email(content)
+		elif self.target_type == "File":
+			self._save_file(content)
+		elif self.target_type == "Slack":
+			self._post_to_slack()
+
+	def _send_email(self, content: str | bytes) -> None:
 		attachments = None
 		if self.report_format == "HTML":
-			message = email_content
+			message = content
 		else:
-			message = get_html_table(self.report_key, email_content)
-			attachments = [{"fname": self.get_file_name(), "fcontent": email_content}]
+			# The report travels as an attachment; the body is the standard report template
+			# (title, timestamp, link) without a table.
+			message = get_html_table(self.report_key)
+			attachments = [{"fname": self.get_file_name(), "fcontent": content}]
 
-		if self.target_type == "Email":
-			frappe.sendmail(
-				recipients=self.get_email_recipients(),
-				subject=self.report_key,
-				message=message,
-				delayed=False,
-				attachments=attachments,
-				reference_doctype="Report",
-				reference_name=self.report_key,
-			)
+		frappe.sendmail(
+			recipients=self.get_email_recipients(),
+			subject=self.report_key,
+			message=message,
+			delayed=False,
+			attachments=attachments,
+			reference_doctype="Report",
+			reference_name=self.report_key,
+		)
+
+	def _save_file(self, content: str | bytes) -> str:
+		"""Save the report as a private File in the File Manager; return its URL."""
+		file_doc = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": self.get_file_name(timestamped=True),
+				"folder": self.file_folder(),
+				"is_private": 1,
+				"content": content,
+			}
+		)
+		file_doc.insert(ignore_permissions=True)
+		frappe.logger("btu").info("Saved report '%s' as %s", self.report_key, file_doc.file_url)
+		return file_doc.file_url
+
+	def _post_to_slack(self) -> None:
+		"""Post a short summary of the report to a Slack Webhook URL record."""
+		from frappe.integrations.doctype.slack_webhook_url.slack_webhook_url import send_slack_message
+
+		row_count = len(self.report_content["rows"])
+		message = _("Report {0}: {1} rows, as of {2}.").format(
+			self.report_key, row_count, global_date_format(now()) + " " + format_time(now())
+		)
+		result = send_slack_message(
+			webhook_url=self.target_details,
+			message=message,
+			reference_doctype="Report",
+			reference_name=self.report_key,
+		)
+		# send_slack_message() returns "error" (and writes an Error Log) instead of raising.
+		if result != "success":
+			frappe.throw(_("Slack rejected the report message. See the Error Log for details."))
+
+
+def _folder_exists(folder: str) -> bool:
+	"""Return whether folder is an existing File Manager folder (for example "Home/Reports")."""
+	return bool(frappe.db.exists("File", {"name": folder, "is_folder": 1}))
+
+
+def _slack_webhook_exists(name: str) -> bool:
+	"""Return whether name is a Slack Webhook URL record."""
+	return bool(frappe.db.exists("Slack Webhook URL", name))
 
 
 class BTUReport:
