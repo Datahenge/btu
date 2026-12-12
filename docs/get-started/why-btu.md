@@ -19,12 +19,13 @@ Nothing, for what it's built for. But in plain Frappe:
 
 - You schedule a task by writing Python in `hooks.py`. Users have no screen for it.
 - You can't change a schedule without changing code, and deploying it.
+- Every schedule uses the site's one time zone, from System Settings.
 - Task output is lost, or ends up in a file on the server.
 - There's no built-in email when a task fails.
 - And how would you write a report about your background tasks?
 
-Then there's time zones. Cron for background jobs is normally written in UTC. That's great for
-computers, and awful for people.
+Then there's time zones. Before writing BTU, I tried RQ Scheduler, a scheduler for the same job
+queue Frappe uses. It wanted cron written in UTC. That's great for computers, and awful for people.
 
 Say a job must run at 7:00 PM local time, every evening, all year. With UTC cron, you write the
 expression for the current UTC offset. You set a reminder for the morning after Daylight Saving Time
@@ -33,7 +34,8 @@ other schedule you have. Twice a year, forever.
 
 😬
 
-In BTU you write `0 19 * * *` and pick `America/Los_Angeles`. That's it. (Getting the clock changes
+In BTU you write `0 19 * * *` and pick `America/Los_Angeles`, whatever the site's own time zone is.
+That's it. (Getting the clock changes
 exactly right took me far too long. Not because I worked on it for years, but because I never had
 the focused time to finish it. The details are in
 [Time zones and Daylight Saving Time](../using/schedules.md#time-zones-and-daylight-saving-time).)
