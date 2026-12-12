@@ -39,6 +39,10 @@ If the wait runs out: in **direct mode** the scheduler carries on, with a warnin
 once the web server answers; in **webserver mode** it stops. Check that the web server is running,
 and that `BTU_SCHEDULER_WEBSERVER_IP` and `BTU_SCHEDULER_WEBSERVER_PORT` point at it.
 
+A definite failure (the wrong site, a rejected token, a missing role) works the same way: **direct
+mode** logs "Frappe site check failed" and keeps running, but can't queue Tasks until it's fixed;
+**webserver mode** stops. Either way, the log says what's wrong.
+
 ## The scheduler gets "401" from the site
 
 The site rejected the scheduler's API token. Check, in order:
