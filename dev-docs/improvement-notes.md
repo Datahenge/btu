@@ -198,3 +198,33 @@ inconsistency; **Low** = tidy-up.
 - Run Later: the 24-hour default retry window; failed work is now retried.
 - Troubleshooting and Tasks: the Task form banner, the "Not queued" message, and the BTU
   Configuration warning about Frappe's scheduler.
+
+## Plan: replace the `temporal-lib` dependency (approved by Brian, 2026-12-12)
+
+**Why.** BTU uses about seven functions from `temporal-lib` 0.1.2, which pulls in six packages
+BTU doesn't otherwise need (`cron-converter`, `cron-descriptor`, `local-crontab`,
+`python-dateutil`, `toml`, `tzlocal`). Three of the bugs fixed on 2026-12-12 came from mixing
+timezone-aware values (`get_system_datetime_now()`) with the naive site-local values Frappe stores.
+
+**Brian's concerns, which the plan must respect.** He wrote `temporal-lib` because (a) some Frappe
+datetime functions have dangerous defaults, no type hints, and inconsistent return types; and
+(b) the standard library made time zone conversion error-prone: it was easy to "switch" zones and
+have the instant *move* relative to UTC. Both were confirmed in code:
+- Frappe v16 `frappe.utils.get_system_timezone()` falls back to `"Asia/Kolkata"` when the site has
+  no time zone (its own comment: `# Default to India ?!`). `getdate()` turns `None` or `""` into
+  today's date, though its type hint allows `None`.
+- `dt.replace(tzinfo=pytz.timezone(...))` attaches pytz's historical LMT offset (-7:53 for
+  Los Angeles), moving the instant. A naive `astimezone()` assumes the *server's* zone.
+- `temporal-lib`'s `make_datetime_naive()` is `replace(tzinfo=None)`: correct only if the value is
+  already in the site's zone. (Claude's timeout fix missed this; corrected in PRs #15 and #16.)
+
+**Plan.**
+1. Copy only the functions BTU uses into a new module, `btu/temporal.py`: type hints, a note on
+   where each came from, a docstring stating its preconditions, and a check that *raises* when
+   the input breaks them, rather than quietly giving a wrong answer.
+2. Replace `pytz` with `zoneinfo` (standard library).
+3. Use a Frappe function only after reading its source in both v15 and v16; record what was
+   checked. Don't use `frappe.utils.get_system_timezone()`, or `getdate()` on possibly-empty input.
+4. Test every function at the edges: both Daylight Saving Time changes, naive vs aware, strings,
+   `None`.
+5. Remove `temporal-lib` from `pyproject.toml` last, once nothing imports it.
