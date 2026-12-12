@@ -6,7 +6,9 @@ BTU sends task notifications through Frappe's email stack.
 
 1. Create or select a Frappe **Email Account** (SMTP).
 2. Set **BTU Configuration → Default Email Account**.
-3. Set **Environment Name** for subject/body prefix.
+3. Set **Environment Prefix** for the subject prefix.
+
+If **Default Email Account** is empty, BTU sends no notification emails. Saving BTU Configuration warns you about this.
 
 Migration from legacy BTU SMTP fields runs on `bench migrate`.
 

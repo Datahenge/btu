@@ -23,7 +23,12 @@ BTU is intentionally split:
 | Frappe app | [Datahenge/btu](https://github.com/Datahenge/btu) | Only a Frappe app provides Desk, DocTypes, permissions |
 | Scheduler daemon | [Datahenge/btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py) | Must run continuously; cannot live in `apps/` or as a Frappe app |
 
-They communicate via **HTTP** (enqueue at fire time), **Redis RQ** (worker execution), and **Redis RPC** (ping, reload, cancel).
+How they talk depends on the scheduler's connectivity mode:
+
+- **Webserver mode** (the simplest choice on Docker): the scheduler talks only to the Frappe web server, over HTTP. It reads schedules, picks up commands, and fires Tasks through BTU's API endpoints. It needs no database or Redis access.
+- **Direct mode** (the default): the scheduler reads schedules from the site database and receives commands over Redis (Redis RPC). It fires Tasks through the Frappe web server.
+
+In both modes, Frappe's RQ workers run the Tasks.
 
 The legacy Rust scheduler ([btu_scheduler_daemon](https://github.com/Datahenge/btu_scheduler_daemon)) is **retired**. Use `btu_scheduler_py` only.
 

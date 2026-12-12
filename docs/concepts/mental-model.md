@@ -33,10 +33,12 @@ flowchart TB
   RPC --> daemon
 ```
 
+The diagram shows **direct mode**. In **webserver mode** the scheduler reaches Frappe only through the web server, over HTTP: it reads schedules and picks up commands from BTU's API endpoints, with no SQL or Redis access.
+
 ## Data flow for a scheduled task
 
 1. User creates a **BTU Task** (function path + arguments) and **BTU Task Schedule** (cron, timezone).
-2. **Scheduler daemon** reads enabled schedules from the database, computes next run times.
+2. **Scheduler daemon** reads enabled schedules (from the database in direct mode, from BTU's API in webserver mode) and computes next run times.
 3. At fire time, scheduler calls Frappe to enqueue the task on RQ.
 4. **RQ worker** runs `btu.btu_core.task_runner.run_task_by_id`, which executes the Python function and writes a **BTU Task Log**.
 
@@ -47,7 +49,7 @@ flowchart TB
 | System of record | Frappe app | Tasks, Schedules, Logs, permissions, Desk |
 | Time engine | Scheduler daemon | Cron evaluation, fire-at-time enqueue |
 | Execution | RQ workers | Run Python callables |
-| Transport | Redis | Job queues + scheduler RPC |
+| Transport | Redis, HTTP | Job queues; scheduler commands (Redis RPC in direct mode, HTTP polling in webserver mode) |
 
 ## Why two GitHub repos?
 

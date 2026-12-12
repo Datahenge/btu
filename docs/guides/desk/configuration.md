@@ -20,7 +20,7 @@ Singleton settings for BTU and scheduler integration.
 
 | Button | Purpose |
 |--------|---------|
-| Send 'ping' to Scheduler | Sends a ping request to the BTU Scheduler daemon via Redis RPC |
+| Send 'ping' to Scheduler | Sends a ping to the BTU Scheduler over Redis RPC (direct mode only). In webserver mode the button is disabled, and the form shows when the scheduler last polled. |
 | Send Hello Email | Sends a short test email to the current session user |
 
 ### Maintenance — Repairs

@@ -55,7 +55,7 @@ sudo journalctl -u btu-scheduler -f
 
 ## Health check
 
-From Frappe Desk → **BTU Configuration** → **Send 'ping' to Schedule Bot**.
+From Frappe Desk → **BTU Configuration**. In direct mode, click **Send 'ping' to Scheduler**. In webserver mode, the top of the form shows when the scheduler last polled.
 
 ## Logs
 

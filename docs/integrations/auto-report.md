@@ -1,6 +1,6 @@
 ## Automatic Report Delivery
 
-BTU can run a standard Frappe **Report**, build the result, and deliver it on a schedule (or on demand) to one or more targets: Email, a file on disk, or Slack.
+BTU can run a standard Frappe **Report**, build the result, and email it on a schedule (or on demand) to one or more recipients.
 
 The entry point is `btu.btu_core.auto_report.run_btu_report` (legacy path `btu.auto_report.run_btu_report` also works). You normally invoke it from a **BTU Task** by setting the task's function path and passing a dictionary of arguments.
 
@@ -9,7 +9,7 @@ This guide uses Frappe's built-in **ToDo** report (`Report` name: `ToDo`). That 
 ### Prerequisites
 
 1. BTU is installed and workers are running.
-2. For **email** delivery, configure outbound mail under **BTU Configuration** (or ensure Frappe's email settings are working if you rely on `frappe.sendmail` for your site).
+2. Report emails go out through `frappe.sendmail`, so they use the site's default outgoing **Email Account**, not BTU Configuration's **Default Email Account**.
 3. Confirm the report exists: open **Report** list and verify **ToDo** is present.
 
 ### Arguments
@@ -26,8 +26,8 @@ Each delivery target is a dictionary:
 
 | Field | Values | Description |
 |-------|--------|-------------|
-| `target_type` | `Email`, `File`, `Slack` | Where to send the output. |
-| `target_details` | string | Comma-separated emails, file path, or Slack channel/webhook details (depends on type). |
+| `target_type` | `Email` | Where to send the output. `File` and `Slack` are accepted but not implemented yet: nothing is delivered. |
+| `target_details` | string | Comma-separated email addresses. |
 | `report_format` | `HTML`, `XLSX`, `CSV` | Output format for that target. |
 
 ### Example: BTU Task (scheduled email)
@@ -83,7 +83,7 @@ If the report has no rows, BTU logs that nothing was transmitted and does not se
 
 ### Multiple targets
 
-You can deliver the same report in different formats to different places in one run:
+You can email the same report in different formats to different people in one run:
 
 ```json
 {
@@ -96,15 +96,15 @@ You can deliver the same report in different formats to different places in one 
       "report_format": "HTML"
     },
     {
-      "target_type": "File",
-      "target_details": "/tmp/todo-report.csv",
+      "target_type": "Email",
+      "target_details": "accounting@example.com",
       "report_format": "CSV"
     }
   ]
 }
 ```
 
-Ensure the worker process can write to any file path you use.
+HTML goes in the email body. CSV and XLSX arrive as an attachment, with an HTML table in the body.
 
 ### Reports with filters
 

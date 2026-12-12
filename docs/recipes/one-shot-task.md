@@ -4,7 +4,7 @@ Run a function once without creating a permanent schedule.
 
 ## Desk
 
-Use **create and run** flow on BTU Task, or run an existing task on demand.
+There's no one-shot button. Run an existing Task on demand instead: see [Run a task on demand](run-task-on-demand.md).
 
 ## Code
 
@@ -19,4 +19,4 @@ create_and_run_one_shot(
 )
 ```
 
-Creates a ephemeral task execution path and enqueues immediately.
+This creates and submits a new BTU Task with **Type** *One-Shot*, then queues it for a worker right away.

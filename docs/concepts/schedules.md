@@ -10,7 +10,7 @@ Default time zone comes from **System Settings** if not set on the schedule.
 
 ## Enable / disable
 
-Disabled schedules remain in the database but the scheduler ignores them. Saving a schedule notifies the daemon via Redis RPC (reload).
+Disabled schedules remain in the database but the scheduler ignores them. Saving a schedule tells the scheduler to reload it. In direct mode the command arrives right away, over Redis RPC. In webserver mode the scheduler picks it up at its next poll (every 30 seconds in the example settings).
 
 ## Scheduler dependency
 

@@ -19,7 +19,7 @@ Restart workers when BTU app code or task functions change.
 ## Diagnostics
 
 ```bash
-bench --site YOUR_SITE execute btu.diagnostics.rq_workers.check_workers
+bench --site YOUR_SITE execute btu.diagnostics.rq_workers.test_rq_workers1   # queues a ping on 'default'; watch the worker log
 bench --site YOUR_SITE execute btu.diagnostics.smoke.ping_with_wait --kwargs "{'seconds_to_wait': 1}"
 ```
 

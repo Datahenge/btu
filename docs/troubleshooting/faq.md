@@ -20,10 +20,10 @@ See [Why BTU](../get-started/why-btu.md).
 
 ## Schedules never fire
 
-1. Is `btu-scheduler run-daemon` running?
-2. Does ping from BTU Configuration succeed?
+1. Is the scheduler running (`btu-scheduler run-daemon`, or its container)?
+2. Can it reach the site? In direct mode, does **Send 'ping' to Scheduler** in BTU Configuration get a reply? In webserver mode, does BTU Configuration show a recent poll?
 3. Is the schedule **Enabled**?
-4. Are SQL credentials in scheduler env correct (same DB as site)?
+4. In direct mode: are the scheduler's SQL settings correct (the same database as the site)? In webserver mode: are its API key and `Host` header correct, and does its User have the **BTU Scheduler** role?
 
 ## Tasks stuck In-Progress
 

@@ -14,7 +14,7 @@ Defines a callable Python job. Tasks are **submitted** documents — they must b
 | Field | Purpose |
 |-------|---------|
 | Short Description | Human-readable name for the task |
-| Type | *Persistent* (saved Task document) or *Ad Hoc* |
+| Type | *Persistent* (the default: a reusable Task), *One-Shot* (created by a one-shot run), *Subtask*, or *Other* |
 | Task Description | Optional free-text description |
 | Last Runtime | Timestamp of most recent execution |
 

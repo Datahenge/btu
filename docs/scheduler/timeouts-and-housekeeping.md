@@ -2,11 +2,11 @@
 
 ## In-progress log timeout
 
-BTU runs a hook every 5 minutes (`identify_timeouts` in housekeeping) to detect Task Logs stuck **In-Progress** beyond configured max duration.
+Every 5 minutes, `check_in_progress_logs_for_timeout` marks any Task Log still **In-Progress** after its Task's **Max Task Duration** as **Timeout**. It runs from Frappe's own scheduler (`scheduler_events` in `hooks.py`), so Frappe's scheduler must be enabled on the site.
 
 ## Run Later timeouts
 
-`poll_for_ready_work` marks **BTU Run Later** rows In-Progress for more than one hour as failed/retry per retry rules.
+`poll_for_ready_work` calls `identify_timeouts`, which marks **BTU Run Later** rows In-Progress for more than one hour as timed out, then retries them or gives up according to their retry rules.
 
 ## Scheduler polling
 

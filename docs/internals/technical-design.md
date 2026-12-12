@@ -94,7 +94,7 @@ Everything else — Run Later, RQ admin buttons, auto-report delivery, SMTP — 
 
 ## Inter-app communication
 
-Scheduler control commands (ping, reload schedule, cancel schedule) use **Redis RPC** on the same Redis instance as Frappe’s RQ queues. See [redis-rpc.md](../scheduler/redis-rpc.md).
+In direct mode, scheduler control commands (ping, reload schedule, cancel schedule) use **Redis RPC** on the same Redis instance as Frappe’s RQ queues. In webserver mode, the scheduler polls BTU's `get_pending_scheduler_commands` endpoint for them instead, and nothing answers a ping. See [redis-rpc.md](../scheduler/redis-rpc.md).
 
 Historical Unix-domain-socket and TCP control paths have been removed from the Frappe app; Redis is the supported control plane for container-friendly deployments.
 

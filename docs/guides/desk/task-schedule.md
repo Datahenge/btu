@@ -13,7 +13,7 @@ Links a BTU Task to cron timing.
 
 ## Save behaviour
 
-Saving notifies the scheduler via Redis RPC when reachable. If the daemon is offline, save succeeds with a warning (15.2+).
+Saving tells the scheduler to reload the schedule: right away over Redis RPC in direct mode, or at its next poll in webserver mode. In direct mode, if the scheduler is offline, the save still succeeds, with a warning.
 
 ## Requires scheduler
 

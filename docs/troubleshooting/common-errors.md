@@ -2,6 +2,8 @@
 
 ## Ping fails / scheduler unreachable
 
+In webserver mode the ping button is disabled by design. Check the last-poll message at the top of BTU Configuration instead. In direct mode, check for:
+
 - Scheduler not running
 - `BTU_SCHEDULER_DISABLE_REDIS_RPC=true`
 - Redis host/port mismatch between bench and scheduler
@@ -17,7 +19,7 @@ Upgrade to BTU 15.1+. Pass dotted function path strings, not function objects or
 
 ## Schedule saves but never runs
 
-Cron wrong for intended timezone, schedule disabled, or daemon not reading DB (check SQL config).
+Cron wrong for the intended time zone, schedule disabled, or the scheduler can't read schedules. In direct mode, check its SQL settings. In webserver mode, check its API key and that its User has the **BTU Scheduler** role.
 
 ## Email not sent
 

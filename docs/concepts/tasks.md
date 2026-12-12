@@ -6,10 +6,10 @@ A **BTU Task** defines *what* to run: a fully-qualified Python function path and
 
 | Field | Description |
 |-------|-------------|
-| Function | Dotted path, e.g. `myapp.module.my_function` |
+| Path to Function or BTU-aware Class | Dotted path, e.g. `myapp.module.my_function` |
 | Function Arguments | JSON/dict passed as kwargs |
 | Queue Name | RQ queue (from bench worker config) |
-| Max Duration | Timeout hint for logging/housekeeping |
+| Max Task Duration (secs) | How long a run may take. The RQ worker stops the job after this many seconds, and BTU marks a log still In-Progress after this long as Timeout. New Tasks start with BTU Configuration's value (600 by default). |
 
 ## Lifecycle
 

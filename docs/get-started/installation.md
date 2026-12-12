@@ -13,11 +13,13 @@ bench --site YOUR_SITE migrate
 bench restart
 ```
 
-Confirm **BTU_Core** module appears in the Desk.
+Confirm the **Automated Tasks** workspace appears in the Desk.
 
 ## Part 2 — BTU Scheduler (Python)
 
 The scheduler is **not** a Frappe app. Do not clone it into `apps/`.
+
+First, choose its connectivity mode. On a Docker stack, use **webserver mode** and follow [Run the scheduler in Docker](../scheduler/run-in-docker.md) instead of the rest of this part. The steps below install the scheduler on a server, in either mode.
 
 ```bash
 python3 -m venv ~/venvs/btu-scheduler
@@ -62,8 +64,8 @@ Queue names must match values on BTU Task forms (loaded from `common_site_config
 ## Part 4 — Verify together
 
 1. Open **BTU Configuration** in the Desk.
-2. Click **Send 'ping' to Schedule Bot** — you should see an acknowledgement if the scheduler is running and Redis RPC is reachable.
-3. Create a test **BTU Task** pointing at `btu.diagnostics.smoke.ping_with_wait` with arguments `{"seconds_to_wait": 1}`.
+2. Check that the scheduler can reach the site. In direct mode, click **Send 'ping' to Scheduler** and look for an acknowledgement. In webserver mode that button is disabled; instead, the top of the form shows when the scheduler last polled (green if within the last two minutes).
+3. Click **Create Ping Task (10 s wait)**. It creates and submits a test **BTU Task** that runs `btu.diagnostics.smoke.ping_with_wait`.
 4. Create a **BTU Task Schedule** on that task (e.g. every 5 minutes) and confirm a **BTU Task Log** appears after the next fire.
 
 ## Linux build note
