@@ -232,6 +232,8 @@ def _run_tasks_from_sql_database(disable_enqueue: bool = False) -> None:
 	for run_later_key in tasks_to_examine:
 		try:
 			doc_run_later = frappe.get_doc("BTU Run Later", run_later_key, for_update=True)
+			if doc_run_later.execution_status != "Pending Future":
+				continue  # another poll or worker took it after this poll listed it
 
 			if doc_run_later.last_attempt and not doc_run_later.can_retry():
 				doc_run_later.execution_status = "Abandoned"
