@@ -26,13 +26,13 @@ Desk and CLI screenshots live in [`docs/assets/images/`](../assets/images/).
 
 | Page | Suggested capture |
 |------|-------------------|
-| [Desk overview](../guides/desk/index.md) | BTU_Core workspace |
-| [BTU Configuration](../guides/desk/configuration.md) | Full form + ping button |
-| [BTU Task](../guides/desk/task.md) | Task form with function path |
-| [BTU Task Schedule](../guides/desk/task-schedule.md) | Cron + timezone fields |
-| [BTU Task Log](../guides/desk/task-log.md) | Log with stdout/stderr |
-| [BTU Run Later](../guides/desk/run-later.md) | List + document detail |
-| [Install scheduler](../scheduler/install-scheduler.md) | `btu-py config show` terminal |
+| [Desk overview](../using/tasks.md) | BTU_Core workspace |
+| [BTU Configuration](../using/configuration.md) | Full form + ping button |
+| [BTU Task](../using/tasks.md) | Task form with function path |
+| [BTU Task Schedule](../using/schedules.md) | Cron + timezone fields |
+| [BTU Task Log](../using/logs.md) | Log with stdout/stderr |
+| [BTU Run Later](../using/run-later.md) | List + document detail |
+| [Install scheduler](../scheduler/run-on-server.md) | `btu-py config show` terminal |
 
 Share screenshots in chat or commit directly to `docs/assets/images/` — either works.
 

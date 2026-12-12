@@ -1,6 +1,6 @@
 # Public API
 
-Selected entry points for integrators. Not exhaustive — see source for full signatures.
+Selected entry points for integrators. Not exhaustive: see the source for full signatures.
 
 ## Task execution
 
@@ -21,7 +21,7 @@ Selected entry points for integrators. Not exhaustive — see source for full si
 
 | Path | Purpose |
 |------|---------|
-| `btu.btu_api.scheduler.SchedulerAPI` | Redis RPC client |
+| `btu.btu_api.scheduler.SchedulerAPI` | Sends commands to the scheduler (Redis RPC in direct mode; queued for polling in webserver mode) |
 
 ## Auto Report
 

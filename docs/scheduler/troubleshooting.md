@@ -1,0 +1,90 @@
+# Troubleshooting
+
+Start with two checks. They answer most questions.
+
+1. **Is the scheduler alive?** Open **BTU Configuration**. In direct mode, click
+   **Send 'ping' to Scheduler**. In webserver mode, look at the top of the form for when the
+   scheduler last polled.
+2. **Do workers run Tasks?** Click **Create Ping Task (10 s wait)**, then **Run via RQ Worker** on the
+   new Task, and check its Task Log.
+
+If both work, the problem is in one Task or Schedule. If the first fails, see
+[Schedules never run](#schedules-never-run). If the second fails, see
+[Workers and queues](workers.md).
+
+## Schedules never run
+
+- **Is the scheduler running?** `systemctl status btu-scheduler`, or `docker compose ps` for its
+  container. Read its log for errors.
+- **Is the Schedule enabled?** New Schedules start disabled.
+- **Is the cron string in the time zone you meant?** Check **Schedule Description** and
+  **Schedule Time Zone**.
+- **Can the scheduler reach the site?**
+    - *Direct mode:* are its database and Redis settings correct, and do they point at the same
+      database and Redis as the site?
+    - *Webserver mode:* are its API key and `BTU_SCHEDULER_WEBSERVER_HOST_HEADER` correct? Does its
+      User have the **BTU Scheduler** role? Is the site's `btu_scheduler_connectivity_mode` set to
+      `webserver`?
+- **Has the scheduler heard about your change?** Click **Resubmit all Task Schedules** in
+  BTU Configuration.
+
+## The scheduler gets "401" from the site
+
+The site rejected the scheduler's API token. Check, in order:
+
+- **Is the token right?** It's `token <api_key>:<api_secret>` for the scheduler's User, and the
+  User is enabled.
+- **Is the request reaching the right site?** On a development bench, `bench serve` (and
+  `bench start`) serves only the bench's default site, whatever the `Host` header says. If the
+  scheduler's site isn't the default, its requests reach a site where its User doesn't exist.
+  Serve the site on its own port with `bench --site YOUR_SITE serve --port 8002`, and point
+  `BTU_SCHEDULER_WEBSERVER_PORT` there. In production, behind nginx, check that
+  `BTU_SCHEDULER_WEBSERVER_HOST_HEADER` is the site's name.
+
+## A run was skipped
+
+BTU skips a run if the Task still has a log that's **In-Progress**: one run at a time, per Task. If
+the earlier run is genuinely still going, that's working as intended. If it crashed, see the next
+section.
+
+## Tasks stuck In-Progress
+
+A log stays In-Progress when its run never finished: the worker stopped, the job never reached a
+worker, or the run is still going.
+
+- Is a worker listening on the Task's **Queue Name**?
+- Read the worker's log.
+- Every 5 minutes, BTU marks any log In-Progress for longer than its Task's **Max Task Duration** as
+  **Timeout**. This check runs from Frappe's own scheduler, so it only happens if Frappe's scheduler
+  is enabled on the site (`bench --site YOUR_SITE scheduler status`).
+
+Until a stuck log is cleared, BTU skips new runs of that Task.
+
+## Run Later never runs anything
+
+Run Later needs its poller: a BTU Task that calls `poll_for_ready_work`, on a Schedule every few
+minutes. See [Run Later](../using/run-later.md#set-up-the-poller-first).
+
+## Task Log shows an ImportError
+
+The worker couldn't import the function. Check the path for typos, check that the app is installed
+on the bench where the worker runs, and restart the workers after a deploy.
+
+## RQ job failed with a pickling error
+
+Something passed a Python object (such as a Document or a function) instead of plain values. Pass
+names, IDs, and dotted function paths as strings.
+
+## No emails arrive
+
+- Is **Default Email Account** set in BTU Configuration? Without it, BTU sends nothing.
+- Does a recipient row have the right box ticked (**On Error**, and so on)?
+- Is Frappe's email queue sending? Check **Email Queue** in the Desk.
+- An email failure doesn't fail the Task, so a Task can show Success even when its email didn't go.
+
+## Questions
+
+**Do I need ERPNext?** No. BTU needs only Frappe Framework.
+
+**Which scheduler should I install?** Only [btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py).
+The Rust scheduler is retired.

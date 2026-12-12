@@ -2,7 +2,7 @@
 
 This document explains **why** Background Tasks Unleashed (BTU) exists, how it is split across two projects, and the product constraints that shaped those decisions. It is written for maintainers and contributors who need context beyond “what the code does.”
 
-For protocol details between the Frappe app and the scheduler daemon, see [Scheduler Redis RPC](../scheduler/redis-rpc.md).
+For protocol details between the Frappe app and the scheduler daemon, see [Scheduler Redis RPC](redis-rpc.md).
 
 ---
 
@@ -10,10 +10,10 @@ For protocol details between the Frappe app and the scheduler daemon, see [Sched
 
 BTU turns background Python work into **managed, schedulable, observable infrastructure** inside Frappe/ERPNext:
 
-- **Tasks** — callable functions and arguments stored as configuration, not buried in `hooks.py` or ad-hoc `frappe.enqueue` calls.
-- **Schedules** — cron expressions and time zones as Desk-editable data.
-- **Logs** — stdout/stderr, status, timing, and optional email notifications.
-- **Workers** — execution via Python RQ (Redis Queue), Frappe’s standard background job mechanism.
+- **Tasks:** callable functions and arguments stored as configuration, not buried in `hooks.py` or ad-hoc `frappe.enqueue` calls.
+- **Schedules:** cron expressions and time zones as Desk-editable data.
+- **Logs:** standard output, status, timing, and optional email notifications.
+- **Workers:** execution via Python RQ (Redis Queue), Frappe’s standard background job mechanism.
 
 The audience is not only developers. Operations and power users who do not edit Python must still be able to **create, inspect, and reason about** automated work from the ERPNext UI.
 
@@ -49,13 +49,14 @@ The app also owns:
 
 - Enqueueing work to RQ when the scheduler fires (`task_runner.run_task_by_id`).
 - Task Log creation and email notifications.
-- Redis RPC client calls to the scheduler daemon (reload/cancel/ping schedules).
+- Commands to the scheduler daemon (reload, cancel, ping): over Redis RPC in direct mode, or queued for the daemon to poll in webserver mode.
+- The API endpoints the daemon uses in webserver mode (`get_enabled_task_schedules`, `get_task_schedule_details`, `get_pending_scheduler_commands`), restricted to the **BTU Scheduler** role.
 
 ### 2. Scheduler daemon ([`btu_scheduler_py`](https://github.com/Datahenge/btu_scheduler_py) / legacy [`btu_scheduler_daemon`](https://github.com/Datahenge/btu_scheduler_daemon))
 
 The missing piece was a **background process** that:
 
-- Reads enabled Task Schedules from the site database.
+- Reads enabled Task Schedules: from the site database (direct mode), or from BTU's API (webserver mode).
 - Calculates next execution datetimes from cron expressions (with timezone support).
 - At fire time, tells Frappe to enqueue the corresponding Task as an RQ job.
 
@@ -74,7 +75,7 @@ That process **cannot** be a Frappe App:
 | **Frappe app** | System of record: Tasks, Schedules, Logs, Run Later, Configuration. Human visibility and permissions. |
 | **Scheduler daemon** | Time engine: poll/sync schedules, compute next runs, trigger enqueue at fire time. |
 | **RQ workers** | Execution engine: run Python callables, report results back into Task Logs. |
-| **Redis** | Job queues (RQ) and scheduler control channel (RPC). |
+| **Redis** | Job queues (RQ), and the scheduler control channel (RPC, direct mode only). |
 
 ---
 
@@ -88,13 +89,13 @@ Teach users (and developers) one chain:
 4. **Worker** runs the task; BTU writes a **Task Log**.
 5. **User** inspects the log (and optional emails) to confirm success or failure.
 
-Everything else — Run Later, RQ admin buttons, auto-report delivery, SMTP — extends this chain; it should not replace it.
+Everything else (Run Later, RQ admin buttons, report delivery, email) extends this chain; it should not replace it.
 
 ---
 
 ## Inter-app communication
 
-Scheduler control commands (ping, reload schedule, cancel schedule) use **Redis RPC** on the same Redis instance as Frappe’s RQ queues. See [redis-rpc.md](../scheduler/redis-rpc.md).
+In direct mode, scheduler control commands (ping, reload schedule, cancel schedule) use **Redis RPC** on the same Redis instance as Frappe’s RQ queues. In webserver mode, the scheduler polls BTU's `get_pending_scheduler_commands` endpoint for them instead, and nothing answers a ping. See [redis-rpc.md](redis-rpc.md).
 
 Historical Unix-domain-socket and TCP control paths have been removed from the Frappe app; Redis is the supported control plane for container-friendly deployments.
 
@@ -112,7 +113,7 @@ Python RQ supports delayed enqueue natively. BTU did not rely on that alone beca
 - Users cannot tell whether something will still run later.
 - Operators cannot inspect pending deferred work without Redis/RQ expertise.
 
-By modeling deferred work as BTU data (especially **BTU Run Later** documents), users can see that work **exists** and **remains scheduled** until it goes in-flight — consistent with Task Logs and In-Progress status for observability.
+By modeling deferred work as BTU data (especially **BTU Run Later** documents), users can see that work **exists** and **remains scheduled** until it goes in-flight, consistent with Task Logs and In-Progress status for observability.
 
 Trade-offs (accepted):
 
@@ -125,9 +126,9 @@ Trade-offs (accepted):
 
 ## What BTU is not
 
-- **Not a replacement for Frappe workers** — BTU schedules and logs work; RQ workers still execute it.
-- **Not a generic distributed workflow engine** — no DAG UI, retries policy engine, or cross-site orchestration as a core promise.
-- **Not decoupled from Frappe** — Tasks are DocTypes; execution assumes `frappe.init` / site context in workers.
+- **Not a replacement for Frappe workers:** BTU schedules and logs work; RQ workers still execute it.
+- **Not a generic distributed workflow engine:** no DAG UI, retries policy engine, or cross-site orchestration as a core promise.
+- **Not decoupled from Frappe:** Tasks are DocTypes; execution assumes `frappe.init` / site context in workers.
 
 ---
 
@@ -135,6 +136,6 @@ Trade-offs (accepted):
 
 | Document | Topic |
 |----------|--------|
-| [Scheduler Redis RPC](../scheduler/redis-rpc.md) | Daemon ↔ Frappe protocol |
-| [Desk guides](../guides/desk/index.md) | DocTypes and Configuration |
+| [Scheduler Redis RPC](redis-rpc.md) | Daemon ↔ Frappe protocol |
+| [Desk guides](../using/tasks.md) | DocTypes and Configuration |
 | [AGENTS.md on GitHub](https://github.com/Datahenge/btu/blob/version-16/AGENTS.md) | Contributor entry point |

@@ -1,4 +1,14 @@
-# BTU Scheduler — Redis RPC Control Protocol
+# Redis RPC protocol
+
+The BTU app sends three control commands to the scheduler:
+
+| Command | Purpose | Sent by |
+|---------|---------|---------|
+| Ping | Check the scheduler is alive | **Send 'ping' to Scheduler** in BTU Configuration |
+| Reload schedule (`create_task_schedule`) | Push a changed Schedule to the scheduler | Saving a BTU Task Schedule; **Resubmit all Task Schedules** |
+| Cancel schedule (`cancel_task_schedule`) | Stop future runs of a Schedule | Disabling or deleting a BTU Task Schedule |
+
+This page describes how they travel in **direct mode**, over Redis. In **webserver mode** the scheduler has no Redis access: the app pushes commands to the same Redis list, but the scheduler drains it by polling BTU's `get_pending_scheduler_commands` endpoint over HTTP, instead of with `BLPOP`. Nothing answers a ping in webserver mode.
 
 ## Why this exists
 
@@ -14,8 +24,8 @@ Redis Lists have a blocking pop command: `BLPOP key timeout`. This command remov
 
 BTU uses two lists per command:
 
-1. **Command queue** — a single, well-known key (`btu:scheduler:commands`) where the Frappe web server pushes incoming commands.
-2. **Response key** — a unique, per-request key (`btu:scheduler:rpc:{uuid}`) where the scheduler pushes its acknowledgement.
+1. **Command queue:** a single, well-known key (`btu:scheduler:commands`) where the Frappe web server pushes incoming commands.
+2. **Response key:** a unique, per-request key (`btu:scheduler:rpc:{uuid}`) where the scheduler pushes its acknowledgement.
 
 ### Step-by-step sequence
 
@@ -58,7 +68,7 @@ Frappe Web Worker                    Redis                    BTU Scheduler Daem
 
 The scheduler pushes its acknowledgement **before** executing the command (step 6 precedes step 9). This is intentional.
 
-If the scheduler ACKed after execution, multiple rapid commands from the browser (e.g. cancelling five schedules quickly) could queue up and time out — not because the scheduler is broken, but simply because it can only execute one command at a time. The caller's 5-second timeout would expire while the scheduler was still working through an earlier command.
+If the scheduler ACKed after execution, multiple rapid commands from the browser (e.g. cancelling five schedules quickly) could queue up and time out. Not because the scheduler is broken, but because it can only execute one command at a time. The caller's 5-second timeout would expire while the scheduler was still working through an earlier command.
 
 By ACKing receipt immediately, the web worker unblocks in milliseconds regardless of queue depth. What the ACK actually confirms is meaningful and sufficient:
 
@@ -107,10 +117,4 @@ The response key has a 60-second TTL set by the scheduler (`EXPIRE`). This auto-
 }
 ```
 
-A `null` response (BLPOP timeout) means the scheduler did not respond within 5 seconds. It does not mean the command failed — it means the scheduler is unreachable. Check that the scheduler process is running and that both processes share the same Redis instance.
-
----
-
-## Disabling the Redis RPC listener
-
-Set `disable_redis_rpc = true` in `/etc/btu_scheduler/btu_scheduler.toml` to prevent the scheduler from starting the listener. This should only be needed for debugging.
+A `null` response (BLPOP timeout) means the scheduler did not respond within 5 seconds. It doesn't mean the command failed. It means the scheduler is unreachable. Check that the scheduler process is running and that both processes share the same Redis instance.
