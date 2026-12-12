@@ -81,6 +81,21 @@ class TestTimeoutCheck(unittest.TestCase):
 		self.assertEqual(log.success_fail, "In-Progress")
 		log.save.assert_not_called()
 
+	def test_aware_creation_in_another_zone_is_converted(self) -> None:
+		# 16:00 UTC is 08:00 in Los Angeles: 3600 s before NOW, so overdue at 600 s.
+		log = _fake_log("LOG-1", "BTU-1", datetime(2026, 12, 12, 16, 0, 0, tzinfo=ZoneInfo("UTC")))
+		self._check({"LOG-1": log}, {"BTU-1": 600})
+		self.assertEqual(log.success_fail, "Timeout")
+
+	def test_aware_creation_recent_in_another_zone_is_left_alone(self) -> None:
+		# 06:55 in Honolulu is 08:55 in Los Angeles: 300 s before NOW, so not overdue. Stripping the
+		# zone without converting would read it as 06:55 local, 7500 s ago, and wrongly mark Timeout.
+		log = _fake_log(
+			"LOG-1", "BTU-1", datetime(2026, 12, 12, 6, 55, 0, tzinfo=ZoneInfo("Pacific/Honolulu"))
+		)
+		self._check({"LOG-1": log}, {"BTU-1": 600})
+		self.assertEqual(log.success_fail, "In-Progress")
+
 	def test_bad_row_does_not_stop_the_others(self) -> None:
 		good = _fake_log("LOG-2", "BTU-2", datetime(2026, 12, 12, 8, 0, 0))
 		self._check({"LOG-1": RuntimeError("row is broken"), "LOG-2": good}, {"BTU-2": 600})
