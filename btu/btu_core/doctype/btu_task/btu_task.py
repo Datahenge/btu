@@ -20,7 +20,7 @@ from frappe import _
 from frappe.model.document import Document
 
 # BTU
-from btu import Result, dict_to_dateless_dict, get_system_datetime_now, make_datetime_naive
+from btu import Result, dict_to_dateless_dict, get_system_datetime_now
 from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
 from btu.btu_core.form_options import validate_rq_queue_name
 from btu.btu_core.task_defaults import (
@@ -29,6 +29,7 @@ from btu.btu_core.task_defaults import (
 	effective_max_task_duration,
 	get_task_defaults_from_configuration,
 )
+from btu.temporal import site_now_naive
 
 NoneType = type(None)
 
@@ -255,7 +256,7 @@ class BTUTask(Document):
 		buffer = io.StringIO()
 		success = False
 		execution_start = time.time()
-		start_datetime = make_datetime_naive(get_system_datetime_now())
+		start_datetime = site_now_naive()
 
 		try:
 			with redirect_stdout(buffer):

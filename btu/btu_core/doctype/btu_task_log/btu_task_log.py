@@ -7,13 +7,12 @@ from datetime import datetime
 
 import frappe
 from frappe.model.document import Document
-from frappe.utils import get_datetime
 from pypika import functions as fn
 
 from btu import Result, print_both
 from btu.btu_core import btu_email
 from btu.btu_core.task_defaults import effective_max_task_duration
-from btu.utils.datetime import get_system_datetime_now, make_datetime_naive
+from btu.temporal import get_system_datetime_now, site_now_naive, to_site_naive
 
 
 class BTUTaskLog(Document):
@@ -167,11 +166,10 @@ def check_in_progress_logs_for_timeout(verbose: bool = False) -> None:
 	if verbose:
 		frappe.logger("btu").info("Found %d BTU Task Logs that are In-Progress.", len(in_progress_logs))
 
-	# Frappe loads `creation` as a naive datetime in the site's time zone; compare naive with naive.
-	# (Subtracting a naive datetime from an aware one raises TypeError, which stopped this whole
-	# check at the first In-Progress log.)
-	site_now = get_system_datetime_now()  # timezone-aware, in the site's time zone
-	datetime_now_naive = make_datetime_naive(site_now)
+	# Frappe loads `creation` as a naive datetime in the site's time zone. Compare naive with naive:
+	# subtracting a naive datetime from an aware one raises TypeError, which once stopped this whole
+	# check at the first In-Progress log.
+	datetime_now_naive = site_now_naive()
 
 	for each_document_name in in_progress_logs:
 		try:
@@ -179,11 +177,7 @@ def check_in_progress_logs_for_timeout(verbose: bool = False) -> None:
 			max_task_duration = effective_max_task_duration(
 				frappe.db.get_value("BTU Task", doc_log.task, "max_task_duration")
 			)
-			log_created = get_datetime(doc_log.creation)
-			if log_created.tzinfo is not None:
-				# Convert to the site's zone first, *then* drop the zone: make_datetime_naive() only
-				# strips tzinfo, which keeps the wall-clock time of whatever zone it was in.
-				log_created = make_datetime_naive(log_created.astimezone(site_now.tzinfo))
+			log_created = to_site_naive(doc_log.creation)
 			seconds_since_log_creation = (datetime_now_naive - log_created).total_seconds()
 		except Exception as ex:
 			# One bad row (for example, a log whose Task was deleted) must not stop the others.

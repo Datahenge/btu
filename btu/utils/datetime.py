@@ -1,70 +1,43 @@
-"""Date, time, and timezone helpers (Frappe-aware adapters over temporal-lib)."""
+"""Compatibility layer: BTU's date and time functions now live in btu.temporal.
 
-from __future__ import annotations
+Kept so existing imports (`from btu.utils.datetime import ...`, `from btu import ...`) still work.
+New code should import from btu.temporal.
+"""
 
-from datetime import date as DateType
-from datetime import datetime as DateTimeType
+# Copyright (c) 2021-2026, Datahenge LLC and contributors
+# For license information, please see license.txt
 
-import frappe
-import pytz
-from temporal_lib.core import get_system_datetime_now as _tlib_get_system_datetime_now
-from temporal_lib.core import make_datetime_naive as _tlib_make_datetime_naive
-from temporal_lib.tlib_types import date_to_iso_string as _tlib_date_to_iso_string
-from temporal_lib.tlib_types import datestr_to_date
-from temporal_lib.tlib_types import datetime_to_iso_string as _tlib_datetime_to_iso_string
+from zoneinfo import ZoneInfo
 
-
-def _get_frappe_site_timezone_name() -> str:
-	system_time_zone = frappe.db.get_system_setting("time_zone")
-	if not system_time_zone:
-		raise ValueError("Please configure a Time Zone under 'System Settings'.")
-	return system_time_zone
-
-
-def get_system_timezone() -> pytz.BaseTzInfo:
-	"""Return the site timezone from Frappe System Settings."""
-	return pytz.timezone(_get_frappe_site_timezone_name())
+from btu.temporal import (
+	date_to_iso_string,
+	dict_to_dateless_dict,
+	get_system_datetime_now,
+	iso_string_to_date,
+	make_datetime_naive,
+	site_now_naive,
+	site_timezone,
+	to_site_naive,
+)
 
 
-def get_system_datetime_now() -> DateTimeType:
-	"""Return the current datetime in the site's configured timezone."""
-	return _tlib_get_system_datetime_now(_get_frappe_site_timezone_name())
+def get_system_timezone() -> ZoneInfo:
+	"""Return the site time zone from System Settings.
+
+	Returns a zoneinfo.ZoneInfo (in BTU 16.1 and earlier it returned a pytz zone). Same as
+	btu.temporal.site_timezone().
+	"""
+	return site_timezone()
 
 
-def make_datetime_naive(any_datetime: DateTimeType) -> DateTimeType:
-	"""Strip timezone info from a timezone-aware datetime."""
-	return _tlib_make_datetime_naive(any_datetime)
-
-
-def date_to_iso_string(any_date: DateType) -> str:
-	"""Format a date as an ISO string (YYYY-MM-DD)."""
-	return _tlib_date_to_iso_string(any_date)
-
-
-def iso_string_to_date(any_string: str | DateTimeType | DateType) -> DateType:
-	"""Convert an ISO date string or datetime into a date."""
-	if isinstance(any_string, DateTimeType):
-		return any_string.date()
-	if isinstance(any_string, DateType):
-		return any_string
-	result = datestr_to_date(any_string)
-	if result is None:
-		raise ValueError(f"'{any_string}' is not a valid ISO date string.")
-	return result
-
-
-def dict_to_dateless_dict(some_object: object) -> object:
-	"""Recursively convert date and datetime values in nested structures to ISO strings."""
-	if isinstance(some_object, DateTimeType):
-		return _tlib_datetime_to_iso_string(some_object)
-
-	if isinstance(some_object, DateType):
-		return date_to_iso_string(some_object)
-
-	if isinstance(some_object, list):
-		return [dict_to_dateless_dict(v) for v in some_object]
-
-	if isinstance(some_object, dict):
-		return {key: dict_to_dateless_dict(value) for key, value in some_object.items()}
-
-	return some_object
+__all__ = [
+	"date_to_iso_string",
+	"dict_to_dateless_dict",
+	"get_system_datetime_now",
+	"get_system_timezone",
+	"iso_string_to_date",
+	"make_datetime_naive",
+	"site_now_naive",
+	"site_timezone",
+	"to_site_naive",
+]

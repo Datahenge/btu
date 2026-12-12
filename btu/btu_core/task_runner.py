@@ -22,8 +22,9 @@ import frappe
 import redis
 from rq.job import Job
 
-from btu import Result, get_system_datetime_now, make_datetime_naive
+from btu import Result, get_system_datetime_now
 from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
+from btu.temporal import site_now_naive
 
 if TYPE_CHECKING:
 	from btu.btu_core.doctype.btu_task.btu_task import BTUTask
@@ -257,9 +258,7 @@ class TaskRunner:
 		logger = frappe.logger("btu")
 		logger.info("Begin function_wrapper: task=%s rq_job_id=%s", self.btu_task.name, self.rq_job_id)
 		self._initialize_site_and_database()
-		start_datetime = make_datetime_naive(
-			get_system_datetime_now()
-		)  # Recording this in the System Time Zone
+		start_datetime = site_now_naive()  # naive, in the site's time zone, like Frappe Datetime fields
 		self.create_new_log(start_datetime)  # Create a new BTU Task Log, with a status of "In Progress"
 
 		function_threw_exception = False
