@@ -13,10 +13,22 @@ them.
 ## Facts this plan depends on (checked in Frappe's source, 2026-12-12)
 
 - **Frappe's scheduler ticks every 4 minutes by default in v16** (`DEFAULT_SCHEDULER_TICK = 4 * 60`
-  in `frappe/utils/scheduler.py`), and every 60 seconds in v15. A bench can change it with
-  `scheduler_tick_interval` in `common_site_config.json`, which a shared Frappe Cloud bench doesn't
-  allow. So a `* * * * *` job in `hooks.py` really runs about every 4 minutes on v16. **Each tick
-  must fire everything that came due since the previous tick**, not just "what's due now".
+  in `frappe/utils/scheduler.py`), and every 60 seconds in v15. So a `* * * * *` job in `hooks.py`
+  really runs about every 4 minutes on v16. **Each tick must fire everything that came due since the
+  previous tick**, not just "what's due now".
+  - *Why:* frappe/frappe PR #26657, "perf: Slightly efficient scheduling" (Ankush Menat,
+    2024-06-04). Frappe's most frequent built-in jobs (the "All" event) run every 4 minutes, so a
+    1-minute tick found nothing to do 3 times in 4, for every site on the bench. The tick is now
+    aligned to the clock (:00, :04, :08, ...). The PR states the cost: "Anything not aligned with
+    the scheduler interval will be delayed."
+  - *Changing it:* `scheduler_tick_interval` in `common_site_config.json` (for example `60`) sets
+    another tick. Frappe aligns only the 4-minute default to the clock; a custom tick runs every N
+    seconds from whenever the scheduler started. A self-hosted bench can set it.
+  - *Unknown:* whether Frappe Cloud lets a customer set `scheduler_tick_interval`, on a private
+    bench or a shared one. To check with Frappe Cloud before deciding open question 1.
+  - *Effect on BTU today:* none on the BTU Scheduler, which keeps its own clock. BTU's own
+    `0/5 * * * *` timeout check runs at the next 4-minute mark after it comes due, so a stuck log
+    is marked Timeout a few minutes later than its cron suggests.
 - **Dormant sites.** On Frappe Cloud only, `is_dormant()` skips scheduling for a site with no user
   activity in the last `dormant_days` (System Settings). BTU's tick would stop with it. For
   unattended automation, that matters.
