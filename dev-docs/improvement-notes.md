@@ -1,0 +1,166 @@
+# BTU improvement notes
+
+Ideas for fixes, improvements, and pull requests, collected by Claude while refactoring the docs
+(started 2026-12-12). **These are Claude's observations and suggestions, not decisions.** Each one
+was found in the code on `version-16` (Release 16.1.0) unless it says otherwise.
+
+Priority guess: **High** = users can lose work or get misled; **Medium** = friction or
+inconsistency; **Low** = tidy-up.
+
+## Bugs and silent failures
+
+1. **Report delivery: `File` and `Slack` do nothing.** *(High)*
+   `btu/btu_core/auto_report.py`: `DeliveryTarget.valid_target_types` accepts `Email`, `File`,
+   `Slack`, but `send()` only handles `Email`. A `File` or `Slack` target passes validation and
+   silently delivers nothing. Either implement them, or reject them in `validate_target_type()`
+   until they exist. (The docs now say only Email works.)
+
+2. **"Run only from Workers" isn't enforced.** *(Medium)*
+   BTU Task field `run_only_as_worker` is set by `create_and_run_one_shot()` and the Subtask code,
+   but nothing reads it. **Run on Web Server** ignores it. Enforce it in the web-server run path,
+   or remove the field.
+
+3. **Run Later poll: no status re-check after locking a row.** *(Medium, defense in depth)*
+   `run_later._run_tasks_from_sql_database()` lists `Pending Future` rows, then locks each with
+   `get_doc(..., for_update=True)`, but never re-checks `execution_status` after the lock. The
+   advisory lock (commit `1c35f78`) stops overlapping polls, which was the real cause of double
+   runs. A status re-check would make the per-row lock correct on its own too.
+
+4. **Webserver mode: Daylight Saving Time memory doesn't survive a restart.** *(Medium)*
+   In webserver mode, the "already fired for this local slot" cache lives in the scheduler's
+   memory (`lib/scheduled_store.py` in btu_scheduler_py). If the scheduler restarts during the
+   repeated fall-back hour, a daily task in that hour could run twice. Rare, but it's the exact
+   bug the cache exists to prevent. Options: persist the slot through a small BTU endpoint, or
+   seed the cache from recent BTU Task Logs at startup.
+
+13. **A stuck In-Progress log silently blocks every future run of that Task.** *(High)*
+    Before enqueueing, both run paths (`btu_task.py` and `enqueue_for_next_available_worker` in
+    `btu_api/endpoints.py`) skip the run if the Task already has an In-Progress log, and only
+    write a warning to the server log. If a worker dies mid-run, the log stays In-Progress until
+    timeout housekeeping clears it. If that housekeeping isn't running (note 7), or Max Task
+    Duration is huge, the Task never runs again, and nothing in the Desk says why. Suggestions:
+    show "skipped: previous run still In-Progress (log X)" on the Task and Schedule, or record
+    skipped runs somewhere a user can see.
+
+14. **A Schedule's Queue Name is ignored.** *(Medium)*
+    BTU Task Schedule has a **Queue Name** field (validated on save, and sent to the scheduler),
+    but `enqueue_for_next_available_worker` queues the run on the *Task's* `queue_name`. Either
+    honor the Schedule's queue (falling back to the Task's), or remove the field.
+
+15. **Schedule Function Arguments reject JSON `true`, `false`, `null`.** *(Medium)*
+    `BTUTaskSchedule.built_in_arguments()` uses only `ast.literal_eval`, so the override text must
+    be a Python literal. BTU Task's `built_in_arguments()` tries `json.loads` first. A user who
+    writes valid JSON with `true` on a Schedule gets an error at run time. Use the Task's parser
+    for both. (The Task code also carries a "TODO (v16)" to migrate stored arguments to JSON and
+    drop the `ast.literal_eval` fallback; it hasn't happened yet.)
+
+16. **Run Later marks failed work as Success, so it never retries a failure.** *(High)*
+    `wrapped_function.enqueued_run_later_instance()` runs the work through
+    `run_task_on_webserver()` (existing Task) or `create_and_run_one_shot()` (new Task). Both catch
+    the task's own exceptions, write a Task Log with Failed, and *return* normally. The Run Later
+    code ignores the returned success flag, so it sets **Last Result** = Success and
+    **Execution Status** = Completed. Retry settings (**Retry Until**, **Do not retry**) only ever
+    apply when BTU fails to *start* the work. Same if `_can_run_on_webserver()` refuses (missing
+    mandatory arguments): no log at all, and the row says Success. Fix: use the returned success
+    flag to set Last Result and decide on retry.
+
+17. **Run Later: "Retry Until" probably raises a TypeError.** *(High if confirmed; not tested)*
+    `BTURunLater.can_retry()` compares `self.retry_until` (a naive datetime from the database)
+    with `get_system_datetime_now()` (timezone-aware). In Python, comparing naive and aware
+    datetimes raises `TypeError`. So setting **Retry Until** likely breaks the retry check: in the
+    poll it lands in the per-row `except` (rolled back, printed, row stays Pending Future); in
+    `enqueued_run_later_instance` it's raised from inside the `except` block. Needs a quick test on
+    a real site. Elsewhere BTU uses `make_datetime_naive()` for exactly this comparison.
+
+18. **Run Later retries forever by default.** *(Medium)*
+    With **Retry Until** blank and **Do not retry** unticked, `can_retry()` always returns True,
+    so a row that fails to start is retried every poll, indefinitely. Consider a default retry
+    limit or window.
+
+19. **Run Later ignores "BTU Task Arguments" when it links an existing Task.** *(Low)*
+    With **BTU Task ID** set, `enqueued_run_later_instance()` runs that Task with the Task's own
+    arguments; the Run Later row's **BTU Task Arguments** are only used when **Create new task**
+    is ticked. Either pass them as overrides (like a Schedule does) or hide the field when a Task
+    is linked.
+
+## Rough edges
+
+5. **`run_task_by_id` requires `site_name`, even from `bench execute`.** *(Low)*
+   `btu/btu_core/task_runner.py`. Under `bench --site X execute`, `frappe.local.site` is already
+   set. Defaulting `site_name` to it would make the documented command shorter and harder to get
+   wrong.
+
+6. **Max Task Duration of 0 marks healthy runs as Timeout.** *(Medium)*
+   New Tasks get BTU Configuration's value (default 600). But a blank Int field is stored as 0.
+   With 0, both enqueue paths (`btu_task.py`, `btu_api/endpoints.py`) give the worker a
+   3600-second timeout, while `check_in_progress_logs_for_timeout` (`btu_task_log.py`) compares
+   against the raw 0, so it marks the log **Timeout** at its next 5-minute run, even though the
+   task is still running normally. Also, if a log's Task no longer exists, `int(None)` raises,
+   and the exception (re-raised as `ValueError`, with no surrounding try) stops the timeout check
+   for every remaining log in that run. Fixes: one fallback, from BTU Configuration, used in all
+   three places; validate Max Task Duration > 0; skip (and log) a bad row instead of raising.
+
+7. **Timeout housekeeping depends on Frappe's own scheduler.** *(Medium)*
+   `check_in_progress_logs_for_timeout` runs from `scheduler_events` in `hooks.py`. If a site has
+   Frappe's scheduler disabled (common on some test sites), logs stay In-Progress forever.
+   BTU Configuration could warn when Frappe's scheduler is disabled.
+
+8. **Report emails ignore BTU's Default Email Account.** *(Low)*
+   Task notifications use BTU Configuration's **Default Email Account**; report delivery uses
+   `frappe.sendmail` with the site's default outgoing account. Two senders for one app is
+   surprising. Consider passing BTU's account as the sender.
+
+9. **Typo in a scheduler setting name.** *(Low)*
+   btu_scheduler_py: `BTU_SCHEDULER_FULL_REFRESH_INTERNAL_SECS` ("INTERNAL", likely meant
+   "INTERVAL"). Accept both, deprecate the old one.
+
+10. **No real "are my workers alive?" diagnostic.** *(Low)*
+    The old docs referenced `btu.diagnostics.rq_workers.check_workers`, which doesn't exist. The
+    closest is `test_rq_workers1`, which only enqueues a ping. A diagnostic (or a BTU
+    Configuration button) that lists live workers per queue would answer the most common
+    support question directly.
+
+22. **Checking for a BTU-aware class runs its constructor.** *(Low)*
+    `is_this_btu_aware_function()` (in both `btu_task.py` and `task_runner.py`) instantiates the
+    class to test `isinstance(..., BTU_AWARE_FUNCTION)`, and prints any exception. A constructor
+    with side effects runs an extra time. `issubclass(callable_function, BTU_AWARE_FUNCTION)`
+    answers the same question without running anything.
+
+23. **Task Logs capture standard output only.** *(Low)*
+    `TaskRunner` uses `redirect_stdout`; standard error isn't captured, so output from Python's
+    `logging` (which writes to stderr by default) goes to the worker log, not the Task Log. The
+    old docs claimed "complete stdout/stderr". Either capture stderr too, or keep the docs
+    explicit (they now are).
+
+24. **"Debug Mode" turns on debug logging for every value, including "Never".** *(Medium)*
+    BTU Configuration's `force_debug_mode` is a Select (*Defer To Code*, *Always*, *Never*;
+    default *Defer To Code*). `task_runner._configure_btu_logger()` does
+    `level = logging.DEBUG if force_debug else env_level`, and every option is a non-empty string,
+    so the `btu` logger is always at DEBUG, and `BTU_LOG_LEVEL` is never used. Compare against
+    the option values instead. (The old docs described the options as *Force On* / *Force Off*.)
+
+25. **"Create 'In-Progress' Logs" does nothing.** *(Low)*
+    BTU Configuration's `create_in_progress_logs` checkbox (default on) is never read.
+    `TaskRunner.create_new_log()` always writes an In-Progress log. Since the duplicate-run guard
+    (note 13) and timeout detection both depend on that log, the simplest fix is to remove the
+    checkbox.
+
+## Docs infrastructure
+
+11. **Pin the docs toolchain.** *(Low)*
+    `.github/workflows/docs.yml` runs `pip install mkdocs-material` unpinned. A local build on
+    2026-12-12 printed a Material warning about MkDocs 2.0 compatibility. Pin versions, so a
+    release upstream can't break the published site.
+
+12. **`AGENTS.md` describes direct mode only.** *(Low)* Covered by Phase 5 of the docs plan.
+
+20. **btu_scheduler_py's `main` branch is stale.** *(Medium)*
+    Its default branch is `version-16`, but `main` still exists, last updated 2026-07-03, and
+    lacks `scripts/install-vps.sh` and `docker/`. The docs' install one-liner pointed at `main`
+    and returned 404 (fixed in the docs). Anyone else linking to `main` gets old code. Consider
+    deleting `main` or fast-forwarding it.
+
+21. **Two different install commands for the scheduler.** *(Low)*
+    The old Installation page used `pip install -e ".[direct]"`; Install scheduler used
+    `pip install -e .`, which has no SQL drivers, so direct mode fails at startup. The docs
+    refactor reconciles them, but `btu_scheduler_py`'s README is worth checking too.
