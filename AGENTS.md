@@ -10,16 +10,16 @@
 | 2 | [README.md](README.md) | Product overview, links to official docs |
 | 3 | [docs/index.md](docs/index.md) | Documentation home (MkDocs source) |
 | 4 | [mkdocs.yml](mkdocs.yml) | Site nav and build config |
-| 5 | Topic docs under [docs/](docs/) | get-started, concepts, guides, scheduler, … |
-| 6 | [docs/scheduler/redis-rpc.md](docs/scheduler/redis-rpc.md) | Scheduler Redis RPC (when touching scheduler integration) |
-| 7 | [docs/internals/](docs/internals/) | Technical design, contributor docs |
-| 8 | [dev-docs/](dev-docs/) | Internal, unpublished maintainer notes (ADRs, repository layout) |
+| 5 | Topic docs under [docs/](docs/) | get-started, using, scheduler, reference, internals |
+| 6 | [docs/scheduler/index.md](docs/scheduler/index.md) and [docs/internals/redis-rpc.md](docs/internals/redis-rpc.md) | How the scheduler talks to the app, in both connectivity modes (when touching scheduler integration) |
+| 7 | [docs/internals/](docs/internals/) | Technical design, Redis RPC, timezone cache |
+| 8 | [dev-docs/](dev-docs/) | Internal, unpublished maintainer notes (ADRs, repository layout, docs conventions, improvement notes) |
 
 Official user documentation: <https://btu.datahenge.com/>
 
 ## What this is
 
-**Background Tasks Unleashed (BTU)** is a [Frappe Framework](https://frappeframework.com) app for scheduling and running Python background tasks. It replaces Frappe's built-in Scheduled Job Types with cron-based schedules, full stdout/stderr logging, email notifications, and an external scheduler daemon.
+**Background Tasks Unleashed (BTU)** is a [Frappe Framework](https://frappeframework.com) app for scheduling and running Python background tasks. It replaces Frappe's built-in Scheduled Job Types with cron-based schedules, full standard-output logging, email notifications, and an external scheduler daemon.
 
 - **Branch:** (see current git branch)
 - **Python Version:** (see [pyproject.toml](pyproject.toml))
@@ -35,7 +35,7 @@ BTU is **one product, two required components**. User docs are unified at btu.da
 | [btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py) | **Canonical** Python scheduler daemon |
 | [btu_scheduler_daemon](https://github.com/Datahenge/btu_scheduler_daemon) | Rust scheduler — **retired** |
 
-Scheduler ↔ Frappe communication uses Redis RPC documented in [docs/scheduler/redis-rpc.md](docs/scheduler/redis-rpc.md).
+The scheduler reaches the app in one of two connectivity modes. **Direct mode** (the default): it reads the site database and receives commands over Redis RPC ([docs/internals/redis-rpc.md](docs/internals/redis-rpc.md)). **Webserver mode:** it talks only to the Frappe web server, through the endpoints in `btu/btu_api/endpoints.py`, restricted to the **BTU Scheduler** role. Site config key `btu_scheduler_connectivity_mode` must match the scheduler's `BTU_SCHEDULER_CONNECTIVITY_MODE`. See [docs/scheduler/index.md](docs/scheduler/index.md).
 
 ## Repository layout
 
@@ -49,7 +49,7 @@ btu/                          # Python package root (Frappe app)
 ├── diagnostics/              # bench execute smoke tests (not production tasks)
 ├── tests/                    # Cross-module unit tests
 ├── btu_core/                 # Core DocTypes and task execution
-├── btu_api/                  # Scheduler daemon API (Redis RPC, endpoints)
+├── btu_api/                  # Scheduler daemon API (Redis RPC client, webserver-mode endpoints)
 ├── patches/                  # Migration patches
 ├── fixtures/                 # Exported Workspaces
 └── config/                   # Desktop module config
@@ -66,7 +66,7 @@ Frappe modules (see [btu/modules.txt](btu/modules.txt)): `btu_core`, `btu_api`.
 2. **BTU Task Schedule** — binds a Task to a cron expression (with timezone support).
 3. **BTU Task Log** — records execution output, status, and timing.
 4. **RQ (Redis Queue)** — Frappe workers execute tasks via `run_task_by_id` in `task_runner.py`.
-5. **Scheduler daemon** (required for recurring schedules) — [btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py); controlled via Redis RPC. See [docs/internals/technical-design.md](docs/internals/technical-design.md).
+5. **Scheduler daemon** (required for recurring schedules) — [btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py); controlled via Redis RPC (direct mode) or HTTP polling (webserver mode). See [docs/internals/technical-design.md](docs/internals/technical-design.md).
 
 Key hook in [btu/hooks.py](btu/hooks.py):
 
