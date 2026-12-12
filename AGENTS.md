@@ -104,6 +104,30 @@ bench --site <site> console
 bench restart
 ```
 
+## Testing on a local bench
+
+Traps that cost real time while testing BTU (2026-12-12). Check these before blaming BTU.
+
+- **One web server serves one site.** Frappe's development web server (`bench serve`, which
+  `bench start` runs) serves only the bench's **default site** and ignores the `Host` header. On a
+  bench with more than one site, requests meant for a test site reach the default site instead.
+  Symptom: a valid API token gets a bare 401. Fix: serve the test site on its own port, with
+  `bench --site <site> serve --port <port>`, and point the scheduler there. (Production, behind
+  nginx, routes by `Host` and doesn't have this problem.)
+- **Set the time zone first.** `bench new-site` without the setup wizard leaves System Settings'
+  time zone blank. Frappe then silently uses Asia/Kolkata (BTU's `btu.temporal.site_timezone()`
+  raises instead), and records created meanwhile (including Frappe's Scheduled Job Types) get
+  timestamps hours off. Frappe considers those jobs not yet due, so none run. Set it in System
+  Settings right after creating the site (it's a System Settings field, not a site config key).
+- **One Frappe scheduler per bench.** Frappe's scheduler process takes a lock file,
+  `config/scheduler_process`, and quietly exits if another process holds it. After stopping a
+  bench, check that no old `bench schedule` process survived.
+- **Other benches.** A different bench on the same machine is fine if its ports differ (see each
+  bench's `sites/common_site_config.json`). Check with `ss -ltn` before `bench start`.
+- **Unit tests without a site.** Most of `btu/tests/` needs no database. Run them with the bench's
+  Python from a folder that has a `../logs` directory (Frappe's logger expects one), with BTU on
+  `PYTHONPATH`.
+
 ## Boundaries — do not change without explicit request
 
 - Version numbers in [btu/__init__.py](btu/__init__.py) and git tags

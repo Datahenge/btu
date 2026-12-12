@@ -28,6 +28,19 @@ If both work, the problem is in one Task or Schedule. If the first fails, see
 - **Has the scheduler heard about your change?** Click **Resubmit all Task Schedules** in
   BTU Configuration.
 
+## The scheduler gets "401" from the site
+
+The site rejected the scheduler's API token. Check, in order:
+
+- **Is the token right?** It's `token <api_key>:<api_secret>` for the scheduler's User, and the
+  User is enabled.
+- **Is the request reaching the right site?** On a development bench, `bench serve` (and
+  `bench start`) serves only the bench's default site, whatever the `Host` header says. If the
+  scheduler's site isn't the default, its requests reach a site where its User doesn't exist.
+  Serve the site on its own port with `bench --site YOUR_SITE serve --port 8002`, and point
+  `BTU_SCHEDULER_WEBSERVER_PORT` there. In production, behind nginx, check that
+  `BTU_SCHEDULER_WEBSERVER_HOST_HEADER` is the site's name.
+
 ## A run was skipped
 
 BTU skips a run if the Task still has a log that's **In-Progress**: one run at a time, per Task. If
