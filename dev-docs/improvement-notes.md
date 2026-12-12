@@ -194,7 +194,7 @@ inconsistency; **Low** = tidy-up.
     `fix/stuck-runs` (`f0ed692`), merged 2026-12-12.**
 
 29. **"List Failed RQ Jobs" could crash on a job that never started.** *(Low)* **Fixed on branch
-    `refactor/temporal` (`9ec86cf`, PR #17), not merged.** `rq_admin.rq_job_to_dict()` formatted
+    `refactor/temporal` (PR #17), merged 2026-12-12.** `rq_admin.rq_job_to_dict()` formatted
     `last_heartbeat` and `created_at` without a `None` check.
 
 30. **`test_btu_task_schedule.py` imports a function that no longer exists.** *(Low)* On
