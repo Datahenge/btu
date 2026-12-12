@@ -9,7 +9,7 @@
 ## Scheduler
 
 - **Canonical:** [Datahenge/btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py)
-- **Retired:** [btu_scheduler_daemon](https://github.com/Datahenge/btu_scheduler_daemon) (Rust) — do not install for new deployments
+- **Retired:** [btu_scheduler_daemon](https://github.com/Datahenge/btu_scheduler_daemon) (Rust): don't install it for new deployments
 
 This documentation describes **compatible pairs**: a `version-16` app branch with the `version-16` branch of `btu_scheduler_py` (or `version-15` with `version-15`). When in doubt, upgrade both after protocol or schema changes.
 

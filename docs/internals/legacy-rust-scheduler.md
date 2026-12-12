@@ -4,7 +4,7 @@ The original BTU Scheduler ([btu_scheduler_daemon](https://github.com/Datahenge/
 
 <figure class="btu-screenshot" markdown="span">
 ![btu-cli 0.3.2 help output](../assets/images/btu_cli_1.png)
-<figcaption>The retired <code>btu-cli</code> 0.3.2 Rust binary — subcommands like <code>list-jobs</code>, <code>queue-task-now</code>, and <code>test-ping</code> are no longer available</figcaption>
+<figcaption>The retired <code>btu-cli</code> 0.3.2 Rust binary. Subcommands like <code>list-jobs</code>, <code>queue-task-now</code>, and <code>test-ping</code> are no longer available</figcaption>
 </figure>
 
 ## Status: retired
@@ -13,7 +13,7 @@ Maintenance has ended. Reasons include cross-platform build burden (glibc varian
 
 ## Replacement
 
-Use **[btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py)** — Python daemon with PostgreSQL/MariaDB support and Redis RPC.
+Use **[btu_scheduler_py](https://github.com/Datahenge/btu_scheduler_py)**: the Python scheduler, with PostgreSQL and MariaDB support, Redis RPC in direct mode, and webserver mode for Docker.
 
 ## Migration notes
 

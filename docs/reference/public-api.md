@@ -1,6 +1,6 @@
 # Public API
 
-Selected entry points for integrators. Not exhaustive — see source for full signatures.
+Selected entry points for integrators. Not exhaustive: see the source for full signatures.
 
 ## Task execution
 

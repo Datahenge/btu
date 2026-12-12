@@ -1,6 +1,6 @@
 # BTU Configuration fields
 
-See [Desk → BTU Configuration](../using/configuration.md) for usage.
+For what each field does in the Desk, see [BTU Configuration](../using/configuration.md).
 
 DocType: `BTU Configuration` (single). Key fields:
 

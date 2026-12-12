@@ -6,13 +6,13 @@ This document explains how BTU populates and validates the **Cron Time Zone** fi
 
 ## The Problem
 
-A cron schedule must know what timezone to interpret its time fields in. Frappe stores a site-wide timezone (in System Settings), but individual BTU Task Schedules may need to run in a different timezone — for example, a schedule that must fire at midnight New York time on a server located in London.
+A cron schedule must know what timezone to interpret its time fields in. Frappe stores a site-wide timezone (in System Settings), but individual BTU Task Schedules may need to run in a different timezone: for example, a schedule that must fire at midnight New York time on a server located in London.
 
 The field needs to:
 
-1. Prevent typos — `America/New_York` is valid; `America/NewYork` is not.
-2. Stay current — the IANA timezone database is updated several times per year as governments change DST rules.
-3. Not hardcode anything — a static list in the DocType JSON or Python source becomes stale the moment it is written.
+1. Prevent typos: `America/New_York` is valid; `America/NewYork` is not.
+2. Stay current: the IANA timezone database is updated several times per year as governments change DST rules.
+3. Not hardcode anything: a static list in the DocType JSON or Python source becomes stale the moment it is written.
 
 ---
 
@@ -26,7 +26,7 @@ from zoneinfo import available_timezones
 sorted(available_timezones())  # → ['Africa/Abidjan', 'Africa/Accra', ...]
 ```
 
-This list reflects whatever timezone data is installed on the server (`tzdata` package on Debian/Ubuntu). When the OS package is updated, the list is automatically up to date — no BTU code change required.
+This list reflects whatever timezone data is installed on the server (`tzdata` package on Debian/Ubuntu). When the OS package is updated, the list is automatically up to date, with no BTU code change.
 
 Because building this list on every form load or every `validate()` call would be wasteful, BTU caches it in **Frappe's Redis cache**.
 
@@ -37,16 +37,16 @@ Because building this list on every form load or every `validate()` call would b
 ### Python (`btu/btu_core/form_options.py`)
 
 ```
-_build_timezone_list()        — calls zoneinfo, returns sorted list
-_get_cached_timezones()       — checks Redis; calls _build_timezone_list() on miss
-get_cron_timezones()          — @whitelist; returns _get_cached_timezones()
-reload_timezone_cache()       — forces rebuild and stores in Redis (BTU Configuration button)
-validate_cron_timezone(name)  — checks name against set(_get_cached_timezones())
+_build_timezone_list()        # calls zoneinfo, returns sorted list
+_get_cached_timezones()       # checks Redis; calls _build_timezone_list() on miss
+get_cron_timezones()          # @whitelist; returns _get_cached_timezones()
+reload_timezone_cache()       # forces rebuild and stores in Redis (BTU Configuration button)
+validate_cron_timezone(name)  # checks name against set(_get_cached_timezones())
 ```
 
 **Cache key:** `btu_iana_timezones`  
 **Cache backend:** Frappe's Redis cache (`frappe.cache`)  
-**TTL:** None — the entry persists until Redis is flushed or `reload_timezone_cache()` is called.
+**TTL:** none. The entry persists until Redis is flushed or `reload_timezone_cache()` is called.
 
 The cache is **lazy**: it is populated on the first call after Redis starts (or after a flush), not at application startup. A cold-cache miss adds roughly 5–10 ms to that single request; all subsequent calls are Redis reads.
 
@@ -90,5 +90,5 @@ BTU itself requires no changes when IANA releases a new timezone database. The u
 sudo apt update && sudo apt install --only-upgrade tzdata
 # Then, in BTU Configuration:
 #   click "Reload Timezone Cache"
-# Or wait — the cache self-populates on next Redis flush / server restart.
+# Or wait: the cache self-populates on next Redis flush / server restart.
 ```

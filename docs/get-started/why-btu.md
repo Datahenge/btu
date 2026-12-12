@@ -34,7 +34,8 @@ other schedule you have. Twice a year, forever.
 😬
 
 In BTU you write `0 19 * * *` and pick `America/Los_Angeles`. That's it. (Getting the clock changes
-exactly right took years, and I explain the details in
+exactly right took me far too long. Not because I worked on it for years, but because I never had
+the focused time to finish it. The details are in
 [Time zones and Daylight Saving Time](../using/schedules.md#time-zones-and-daylight-saving-time).)
 
 ## Why two pieces?

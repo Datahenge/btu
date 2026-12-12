@@ -76,7 +76,8 @@ plugins:
         scheduler/timeouts-and-housekeeping.md: scheduler/troubleshooting.md
         scheduler/scheduler-buttons.md: using/configuration.md
         scheduler/redis-rpc.md: internals/redis-rpc.md
-        scheduler/redis-control-plane.md: internals/redis-control-plane.md
+        scheduler/redis-control-plane.md: internals/redis-rpc.md
+        internals/redis-control-plane.md: internals/redis-rpc.md
         troubleshooting/index.md: scheduler/troubleshooting.md
         troubleshooting/faq.md: scheduler/troubleshooting.md
         troubleshooting/common-errors.md: scheduler/troubleshooting.md
@@ -96,6 +97,9 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.highlight
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
@@ -148,6 +152,5 @@ nav:
   - Internals:
       - Technical design: internals/technical-design.md
       - Redis RPC protocol: internals/redis-rpc.md
-      - Redis control plane: internals/redis-control-plane.md
       - Timezone cache: internals/timezone-cache.md
       - Legacy Rust scheduler: internals/legacy-rust-scheduler.md
