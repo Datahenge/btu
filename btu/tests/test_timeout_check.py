@@ -71,6 +71,15 @@ class TestTimeoutCheck(unittest.TestCase):
 		self._check({"LOG-1": log}, {"BTU-1": 600})
 		self.assertEqual(log.success_fail, "In-Progress")
 
+	def test_save_failure_does_not_stop_the_others(self) -> None:
+		# A log whose Task was deleted fails link validation when saved.
+		broken = _fake_log("LOG-1", "BTU-GONE", datetime(2026, 12, 12, 8, 0, 0))
+		broken.save.side_effect = RuntimeError("Could not find Task: BTU-GONE")
+		good = _fake_log("LOG-2", "BTU-2", datetime(2026, 12, 12, 8, 0, 0))
+		self._check({"LOG-1": broken, "LOG-2": good}, {"BTU-2": 600})
+		good.save.assert_called_once()
+		self.assertEqual(good.success_fail, "Timeout")
+
 	def test_bad_row_does_not_stop_the_others(self) -> None:
 		good = _fake_log("LOG-2", "BTU-2", datetime(2026, 12, 12, 8, 0, 0))
 		self._check({"LOG-1": RuntimeError("row is broken"), "LOG-2": good}, {"BTU-2": 600})

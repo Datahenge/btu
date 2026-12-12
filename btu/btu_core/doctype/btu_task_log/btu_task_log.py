@@ -201,9 +201,16 @@ def check_in_progress_logs_for_timeout(verbose: bool = False) -> None:
 				seconds_since_log_creation,
 				max_task_duration,
 			)
-			doc_log.success_fail = "Timeout"
-			doc_log.save()
-			frappe.db.commit()
+			try:
+				doc_log.success_fail = "Timeout"
+				# A log whose Task was deleted fails link validation on save; the status change is
+				# still correct, so write it without re-validating the whole document.
+				doc_log.flags.ignore_links = True
+				doc_log.save(ignore_permissions=True)
+				frappe.db.commit()
+			except Exception as ex:
+				frappe.db.rollback()
+				frappe.logger("btu").error("Could not mark BTU Task Log %s Timeout: %s", doc_log.name, ex)
 		elif verbose:
 			frappe.logger("btu").info(
 				"BTU Task Log %s: %ss elapsed, within max_task_duration=%s.",
