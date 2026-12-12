@@ -20,6 +20,22 @@ frappe.ui.form.on('BTU Task', {
 		if (frm.doc.docstatus == 1) {
 			frm.add_custom_button(__('Unlock (revert to Draft)'), () => frm.events._revert_to_draft(frm));
 		}
+		frm.events._show_active_run(frm);
+	},
+
+	_show_active_run(frm) {
+		// An In-Progress run blocks new runs of this Task (one at a time). Say so, and say until when.
+		const run = (frm.doc.__onload || {}).btu_active_run;
+		if (!run) {
+			return;
+		}
+		const started = frappe.datetime.str_to_user(run.started);
+		const minutes = Math.round(run.max_task_duration / 60);
+		frm.dashboard.set_headline_alert(
+			__('A run is still In-Progress ({0}, started {1}). New runs are skipped until it finishes, or until BTU marks it Timeout after {2} minutes.',
+				[`<a href="/app/btu-task-log/${run.log}">${run.log}</a>`, started, minutes]),
+			'orange'
+		);
 	},
 
 	button_run_on_webserver(frm) {

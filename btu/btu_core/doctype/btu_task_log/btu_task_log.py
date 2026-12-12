@@ -7,11 +7,12 @@ from datetime import datetime
 
 import frappe
 from frappe.model.document import Document
+from frappe.utils import get_datetime
 from pypika import functions as fn
-from temporal_lib.core import is_datetime_naive
 
 from btu import Result, print_both
 from btu.btu_core import btu_email
+from btu.btu_core.task_defaults import effective_max_task_duration
 from btu.utils.datetime import get_system_datetime_now, make_datetime_naive
 
 
@@ -166,22 +167,28 @@ def check_in_progress_logs_for_timeout(verbose: bool = False) -> None:
 	if verbose:
 		frappe.logger("btu").info("Found %d BTU Task Logs that are In-Progress.", len(in_progress_logs))
 
-	datetime_now_tz_aware = get_system_datetime_now()
+	# Frappe loads `creation` as a naive datetime in the site's time zone; compare naive with naive.
+	# (Subtracting a naive datetime from an aware one raises TypeError, which stopped this whole
+	# check at the first In-Progress log.)
+	datetime_now_naive = make_datetime_naive(get_system_datetime_now())
 
 	for each_document_name in in_progress_logs:
-		doc_log = frappe.get_doc("BTU Task Log", each_document_name)
-		max_task_duration = frappe.get_value("BTU Task", doc_log.task, "max_task_duration")
 		try:
-			max_task_duration = int(max_task_duration)
+			doc_log = frappe.get_doc("BTU Task Log", each_document_name)
+			max_task_duration = effective_max_task_duration(
+				frappe.db.get_value("BTU Task", doc_log.task, "max_task_duration")
+			)
+			log_created = get_datetime(doc_log.creation)
+			if log_created.tzinfo is not None:
+				log_created = make_datetime_naive(log_created)
+			seconds_since_log_creation = (datetime_now_naive - log_created).total_seconds()
 		except Exception as ex:
-			raise ValueError(
-				"Value of 'Max Task Duration' should be an integer representing seconds."
-			) from ex
+			# One bad row (for example, a log whose Task was deleted) must not stop the others.
+			frappe.logger("btu").error(
+				"Skipping BTU Task Log %s in timeout check: %s", each_document_name, ex
+			)
+			continue
 
-		log_creation_tz_aware = (
-			make_datetime_naive(doc_log.creation) if is_datetime_naive(doc_log.creation) else doc_log.creation
-		)
-		seconds_since_log_creation = (datetime_now_tz_aware - log_creation_tz_aware).total_seconds()
 		if seconds_since_log_creation > max_task_duration:
 			frappe.logger("btu").warning(
 				"BTU Task Log %s: %ss elapsed, exceeds max_task_duration=%s. Marking Timeout.",

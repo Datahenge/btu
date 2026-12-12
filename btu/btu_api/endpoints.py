@@ -8,6 +8,7 @@ from werkzeug.wrappers import Response
 
 from btu.btu_api import Sanchez, execute_job
 from btu.btu_core.doctype.btu_task.btu_task import _task_has_active_log
+from btu.btu_core.task_defaults import effective_max_task_duration
 
 # Roles allowed to call the scheduler daemon's endpoints. Give the daemon's API user only
 # "BTU Scheduler"; a System Manager may call them for diagnosis.
@@ -220,13 +221,14 @@ def enqueue_for_next_available_worker(task_schedule_key: str) -> dict[str, int |
 				existing_log,
 				task_schedule_key,
 			)
+			response["skipped_because_in_progress"] = existing_log
 			return response
 
 		rq_job_id = uuid.uuid4().hex
 		frappe.enqueue(
 			method="btu.btu_core.task_runner.run_task_by_id",
 			queue=doc_task.queue_name,
-			timeout=doc_task.max_task_duration or 3600,
+			timeout=effective_max_task_duration(doc_task.max_task_duration),
 			is_async=True,
 			on_failure=on_btu_task_failure,
 			job_id=rq_job_id,
