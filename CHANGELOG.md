@@ -4,7 +4,9 @@ All notable changes to Background Tasks Unleashed (BTU) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [16.2.0] - 2026-12-13
+
+Fixes for the timeout check and Run Later, report delivery to File and Slack, and no more `temporal-lib`. Some date functions are stricter; see [Upgrade](https://btu.datahenge.com/get-started/upgrade/).
 
 ### Added
 
@@ -164,6 +166,7 @@ BTU for Frappe v16. Includes everything in 15.2.0 below.
 
 Prior releases are not documented in this file. See [git tags](https://github.com/Datahenge/btu/tags) for earlier versions.
 
+[16.2.0]: https://github.com/Datahenge/btu/compare/v16.1.0...v16.2.0
 [16.1.0]: https://github.com/Datahenge/btu/compare/v16.0.0...v16.1.0
 [16.0.0]: https://github.com/Datahenge/btu/compare/v15.2.0...v16.0.0
 [15.2.0]: https://github.com/Datahenge/btu/compare/15.1.1...v15.2.0
