@@ -4,6 +4,18 @@ All notable changes to Background Tasks Unleashed (BTU) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [15.2.2] - 2026-12-13
+
+Fixes the In-Progress timeout check. No schema changes.
+
+### Fixed
+
+- **The In-Progress timeout check had failed since 2025-05-04:** it compared a naive log creation time with a timezone-aware "now", which raised a `TypeError` at the first In-Progress log. No log was marked Timeout, and since BTU skips runs while a Task has an In-Progress log, a crashed run blocked its Task for good.
+- **One bad log no longer stops the check:** a log that can't be read or saved is skipped, and the rest are still checked.
+- **A blank Max Task Duration** uses BTU Configuration's value.
+
+---
+
 ## [15.2.1] — 2026-11-21
 
 Security release. Upgrade promptly.
@@ -94,6 +106,7 @@ Security release. Upgrade promptly.
 
 Prior releases are not documented in this file. See [git tags](https://github.com/Datahenge/btu/tags) for earlier versions.
 
+[15.2.2]: https://github.com/Datahenge/btu/compare/v15.2.1...v15.2.2
 [15.2.1]: https://github.com/Datahenge/btu/compare/v15.2.0...v15.2.1
 [15.2.0]: https://github.com/Datahenge/btu/compare/15.1.1...v15.2.0
 [15.1.1]: https://github.com/Datahenge/btu/compare/15.1.0...15.1.1

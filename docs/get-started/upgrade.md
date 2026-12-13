@@ -1,5 +1,11 @@
 # Upgrade
 
+## BTU 15.2.2
+
+No schema changes. Upgrade the app and run `bench restart`.
+
+Once the timeout check works again, it may mark old In-Progress logs as Timeout on its first run. That's expected: those runs had ended long ago, and their Tasks will run again on schedule.
+
 ## BTU 15.2.1 (security)
 
 1. Run `bench --site YOUR_SITE migrate`.
