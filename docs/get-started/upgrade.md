@@ -1,5 +1,28 @@
 # Upgrade
 
+## BTU 16.2.0
+
+No schema changes. Run after upgrading the Frappe app:
+
+```bash
+bench --site YOUR_SITE migrate
+bench restart
+```
+
+Update the [BTU Scheduler](https://github.com/Datahenge/btu_scheduler_py) to its latest `version-16` too. It now checks at startup that it reached the right site, using an endpoint new in this release.
+
+### Your own code
+
+Check these if your Tasks or apps call BTU's date functions, or import `temporal_lib`:
+
+- **`temporal-lib` is no longer installed with BTU.** An existing bench keeps the package until its Python environment is rebuilt. If your code imports `temporal_lib`, add it to your own app's dependencies, or switch to `btu.temporal`.
+- **`btu.get_system_timezone()` returns a `ZoneInfo`,** not a pytz zone. Code that calls pytz methods such as `localize()` on it will fail.
+- **Stricter date functions.** `make_datetime_naive()`, `iso_string_to_date()`, `date_to_iso_string()`, and `validate_datatype()` raise on input they used to accept. The [Changelog](changelog.md) lists each change.
+
+### Run Later
+
+A failed row with a blank **Retry Until** is now retried for 24 hours after **Hold Until**, then marked Abandoned. It used to retry forever. Set **Retry Until** on any row that needs longer.
+
 ## BTU 16.1.0
 
 Run after upgrading the Frappe app:
