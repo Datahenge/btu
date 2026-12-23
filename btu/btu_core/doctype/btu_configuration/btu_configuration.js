@@ -24,6 +24,10 @@ frappe.ui.form.on('BTU Configuration', {
 
 	,show_site_config_suggestion: function (frm) {
 		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions').then((suggestions) => {
+			if (!suggestions.length) {
+				frappe.msgprint(__('No BTU Tasks outside the btu package were found, so there is nothing to suggest. "btu" is always allowed and need not be listed.'));
+				return;
+			}
 			const esc = frappe.utils.escape_html;
 			const policy = (frm.doc.__onload || {}).btu_task_policy || {};
 			const current = policy.source === 'site_config' ? (policy.prefixes || []) : [];

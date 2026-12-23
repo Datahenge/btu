@@ -1272,6 +1272,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn("frm.add_custom_button(__('Suggest site_config.json List')", script)
 		self.assertIn("btu.btu_core.task_policy.get_site_config_command", script)
 		self.assertIn("copy_to_clipboard", script)
+		self.assertEqual(script.count("there is nothing to suggest"), 2)  # both dialogs handle an empty list
 		# ...and the Security tab's button still only fills the table.
 		self.assertIn("frm.add_child('allowed_task_prefixes'", script)
 
