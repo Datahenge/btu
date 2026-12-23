@@ -22,6 +22,8 @@ frappe.ui.form.on('BTU Task', {
 		}
 		frm.events._show_active_run(frm);
 		frm.events._show_policy_notice(frm);
+		// The messages at the top are a little smaller than the form's text (13px, not 14px).
+		frm.layout.message.find('.form-message').css('font-size', 'var(--text-sm)');
 	},
 
 	_show_policy_notice(frm) {

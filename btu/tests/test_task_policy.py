@@ -2161,6 +2161,26 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 			with self.subTest(call=call.strip()[:60]):
 				self.assertTrue(call.strip().endswith("true"), "permanent: no close button")
 
+	def test_the_messages_at_the_top_of_both_forms_are_a_step_smaller(self) -> None:
+		for relative in (
+			"btu_core/doctype/btu_configuration/btu_configuration.js",
+			"btu_core/doctype/btu_task/btu_task.js",
+		):
+			with self.subTest(script=relative):
+				script = (BTU_PACKAGE / relative).read_text(encoding="utf-8")
+				self.assertIn(
+					"frm.layout.message.find('.form-message').css('font-size', 'var(--text-sm)')", script
+				)
+		# Done on the form's own message area, not with a global style that would shrink every form's.
+		configuration = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = configuration.index("frappe.dom.set_style(")
+		self.assertNotIn(
+			".form-message", configuration[start : configuration.index("'btu-security-headings'", start)]
+		)
+		self.assertIn("btuShrinkBanners(frm);", configuration)
+
 	def test_the_on_off_column_is_not_bold(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"

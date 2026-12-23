@@ -20,6 +20,12 @@ function btuDescribeSuggestion(each) {
 // `headline`, `explanation` and each warning's `html` are built (and escaped) on the server. Everything
 // else that comes from a user is escaped here.
 
+function btuShrinkBanners(frm) {
+	// The messages at the top of the form are a little smaller than the form's text (13px, not 14px).
+	// Done per form, so other forms' messages are unchanged.
+	frm.layout.message.find('.form-message').css('font-size', 'var(--text-sm)');
+}
+
 function btuRender(frm, fieldname, html) {
 	const field = frm.get_field(fieldname);
 	if (field) {
@@ -96,6 +102,7 @@ frappe.ui.form.on('BTU Configuration', {
 		frm.events.show_scheduler_status(frm);
 		frm.events.show_frappe_scheduler_warning(frm);
 		frm.events.show_task_policy(frm);
+		btuShrinkBanners(frm);
 	}
 
 	,show_site_config_suggestion: function (frm) {
