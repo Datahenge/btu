@@ -61,7 +61,12 @@ save it. To set the `site_config.json` list:
 
 ```bash
 bench --site your.site set-config btu_allowed_task_prefixes '["myapp.tasks", "otherapp"]' --parse
+bench restart
 ```
+
+**Restart after changing `site_config.json`.** The web server and the workers read it when they
+start, so they keep using the old value until they are restarted. Changes to the table on BTU
+Configuration take effect at once, with no restart.
 
 If the value is set but unusable (a typo, a number, entries that are not module names), BTU does not
 switch the list off. It allows only `btu`, and the Security tab shows what was wrong.

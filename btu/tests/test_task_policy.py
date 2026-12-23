@@ -744,6 +744,9 @@ class TestPolicyStatus(unittest.TestCase):
 		self.assertEqual(status["site_config_key"], "btu_allowed_task_prefixes")
 		self.assertIn("site1.local", status["site_config_example"])
 		self.assertIn("set-config btu_allowed_task_prefixes", status["site_config_example"])
+		self.assertIn(
+			"bench restart", status["site_config_example"]
+		)  # workers read site_config.json at start
 
 	def test_administrator_is_flagged_explicitly_or_by_default(self) -> None:
 		self.assertTrue(self._status(UNRESTRICTED, "Administrator")["runs_as_administrator"])

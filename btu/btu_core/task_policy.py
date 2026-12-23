@@ -340,6 +340,7 @@ def policy_status() -> dict[str, Any]:
 		"site_config_key": SITE_CONFIG_KEY,
 		"site_config_example": (
 			f"bench --site {frappe.local.site} set-config {SITE_CONFIG_KEY} '[\"myapp.tasks\"]' --parse"
+			" && bench restart"
 		),
 		"scheduled_task_user": scheduled_user,
 		"runs_as_administrator": scheduled_user == "Administrator",
