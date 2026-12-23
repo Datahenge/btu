@@ -141,7 +141,9 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 3. Read the line at the top of the dialog. It is always shown, and updates as you tick: **in red, which
    Tasks the list would block**, or in green that none would be. A Task the table already covers is never
    listed. It checks the text of each path only.
-4. Choose **Add to table**, review the rows, and **Save**. Each row is an exact function.
+4. Choose **Add and save**. BTU adds the ticked functions as rows, one exact function each, **and saves**.
+   If the form had other unsaved changes, it adds the rows but does not save for you: review the
+   changes, then **Save**.
 
 The suggestion starts from what your Tasks use today, so turning the list on does not stop them. It is
 a starting point, not a safety review: *every* function you allow can run code, so look at each one.
@@ -152,7 +154,7 @@ so their packages need to be on it.
 
 ### Getting the `site_config.json` command
 
-**Add to table** fills the table, which a System Manager can edit. To make the limit one they cannot
+**Add and save** fills the table, which a System Manager can edit. To make the limit one they cannot
 change, use the **Suggest site_config.json List** button in the `site_config.json` row of the summary table instead:
 
 1. Choose **Suggest site_config.json List**. It offers the same suggestions.

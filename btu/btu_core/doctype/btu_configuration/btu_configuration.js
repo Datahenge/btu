@@ -235,17 +235,29 @@ frappe.ui.form.on('BTU Configuration', {
 					{fieldtype: 'HTML', fieldname: 'preview'},
 					{fieldtype: 'MultiCheck', fieldname: 'choices', options: options, columns: 1},
 				],
-				primary_action_label: __('Add to table'),
+				primary_action_label: __('Add and save'),
 				primary_action: () => {
-					for (const prefix of dialog.get_value('choices') || []) {
-						if (!existing.includes(prefix)) {
-							frm.add_child('allowed_task_prefixes', {prefix: prefix});
-						}
+					// Saving writes the whole form, so only save for the user when nothing else on it was
+					// waiting to be saved. Otherwise add the rows and leave the Save to them.
+					const was_dirty = frm.is_dirty();
+					const to_add = (dialog.get_value('choices') || []).filter((prefix) => !existing.includes(prefix));
+					dialog.hide();
+					if (!to_add.length) {
+						frappe.show_alert({message: __('Nothing was ticked, so nothing was added.'), indicator: 'orange'});
+						return;
+					}
+					for (const prefix of to_add) {
+						frm.add_child('allowed_task_prefixes', {prefix: prefix});
 					}
 					frm.refresh_field('allowed_task_prefixes');
 					frm.dirty();
-					dialog.hide();
-					frappe.show_alert({message: __('Added. Review the table, then Save to turn the allow-list on.'), indicator: 'green'});
+					if (was_dirty) {
+						frappe.show_alert({message: __('Added. The form has other unsaved changes, so review them and Save.'), indicator: 'orange'});
+						return;
+					}
+					frm.save().then(() => {
+						frappe.show_alert({message: __('Added and saved.'), indicator: 'green'});
+					});
 				},
 			});
 			dialog.get_field('choices').$wrapper.find('.control-label').hide();  // the list needs no "Prefixes" label

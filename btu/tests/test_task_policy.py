@@ -2409,6 +2409,26 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		)
 		self.assertIn("start unticked", script)
 
+	def test_add_and_save_saves_unless_the_form_had_other_unsaved_changes(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("show_table_suggestion: function")
+		body = script[start : script.index("\n\n\t,", start)]
+		action = body[body.index("primary_action:") :]
+		self.assertIn("const was_dirty = frm.is_dirty();", action)  # asked before the rows are added
+		self.assertLess(action.index("frm.is_dirty()"), action.index("frm.add_child("))
+		self.assertIn("frm.save().then(", action)
+		self.assertLess(
+			action.index("if (was_dirty)"), action.index("frm.save()")
+		)  # never saves a dirty form
+		self.assertIn("so review them and Save", action)
+		# nothing ticked: nothing added, nothing saved
+		self.assertIn("if (!to_add.length)", action)
+		self.assertLess(action.index("if (!to_add.length)"), action.index("frm.add_child("))
+		# rows already in the table are not added twice
+		self.assertIn("!existing.includes(prefix)", action)
+
 	def test_the_dialogs_do_not_label_the_list_of_suggestions(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
@@ -2438,7 +2458,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertNotIn("secondary_action", body)  # no Preview button
 		self.assertNotIn("preview_button", body)
 		self.assertNotIn("Preview: which Tasks would be blocked?", body)
-		self.assertIn("primary_action_label: __('Add to table')", body)
+		self.assertIn("primary_action_label: __('Add and save')", body)
 		# the result sits above the list of suggestions
 		self.assertLess(body.index("fieldname: 'preview'"), body.index("fieldname: 'choices'"))
 		# it is drawn when the dialog opens and again whenever a box is ticked or unticked
