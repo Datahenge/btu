@@ -1,5 +1,28 @@
 # Upgrade
 
+## BTU 16.2.1 (security)
+
+No schema changes. Run after upgrading the Frappe app:
+
+```bash
+bench --site YOUR_SITE migrate
+bench restart
+```
+
+`migrate` also clears the cache, so the Task form loads its updated button code.
+
+### What changed
+
+These actions now reload the document from the database and require **write** permission: **Run on Web Server**, **Run via RQ Worker**, **Unlock (revert to Draft)**, and a Task Schedule's **Test Email**. A user with only read access, such as the **BTU Scheduler** role, can no longer use them. **Run on Web Server** also now refuses a Task marked **Run only from Workers**.
+
+`get_new_task_defaults` needs read permission on BTU Configuration, and `get_rq_queue_names` needs read permission on BTU Task.
+
+The BTU Scheduler does not call any of these, so it needs no update.
+
+### Your own code
+
+`BTUTask.run_task_on_webserver()` is no longer callable over HTTP. Python code is not affected. If a client script or integration calls it as a method on a BTU Task document, call `btn_run_on_webserver` instead.
+
 ## BTU 16.2.0
 
 No schema changes. Run after upgrading the Frappe app:
