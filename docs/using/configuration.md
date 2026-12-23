@@ -14,7 +14,7 @@ the scheduler and the workers. Find it in the **Automated Tasks** workspace.
 |-----------------|--------------|
 | Environment Prefix | Added to the start of every BTU email subject, for example `(TEST)`. |
 | Debug Mode | *Defer To Code*, *Always*, or *Never*: meant to control how much detail BTU writes to the server log. In 16.1 every option turns debug logging on. |
-| Send 'ping' to Scheduler | **Direct mode:** asks the scheduler to reply. **Webserver mode:** disabled, because nothing can answer; the top of the form shows when the scheduler last polled instead, in green if it was within two minutes. |
+| Send 'ping' to Scheduler | **Direct mode:** asks the scheduler to reply. **Webserver mode:** disabled, because nothing can answer; the top of the form says whether the scheduler is connected instead: green within two minutes of its last contact, orange if it has not contacted the site yet, red if it did and then went quiet. |
 | Create Ping Task (10 s wait) | Creates and submits a test Task that waits 10 seconds, then finishes. Run it, or give it a Schedule, to test workers and the scheduler end to end. |
 | Resubmit all Task Schedules | Sends every enabled Schedule to the scheduler again. Use it if the scheduler seems out of step. |
 | Reload Timezone Cache | Rebuilds BTU's list of time zones from the server's time zone data. Use it after the server's time zone data is updated. |

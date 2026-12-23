@@ -287,7 +287,7 @@ frappe.ui.form.on('BTU Configuration', {
 	}
 
 	,show_scheduler_status: function (frm) {
-		// Webserver mode: a ping cannot be answered, so disable the button and show the last poll.
+		// Webserver mode: a ping cannot be answered, so disable the button and say whether the scheduler is connected.
 		const status = (frm.doc.__onload || {}).btu_scheduler_status;
 		if (!status || !status.poll_mode) {
 			return;
@@ -297,15 +297,9 @@ frappe.ui.form.on('BTU Configuration', {
 			button.$input.prop('disabled', true);
 			button.set_description(__('Unavailable in webserver mode: the scheduler cannot answer a ping.'));
 		}
-		if (status.last_poll_utc) {
-			frm.dashboard.set_headline_alert(
-				__('BTU Scheduler (webserver mode) last polled {0} seconds ago.', [status.seconds_since_poll]),
-				status.polling ? 'green' : 'red',
-				true
-			);
-		} else {
-			frm.dashboard.set_headline_alert(__('BTU Scheduler (webserver mode): no poll recorded yet.'), 'red', true);
-		}
+		// The server words the message and picks the color (orange: never connected, red: stopped, green: connected).
+		// The last argument makes the banner permanent: it has no close button, so it cannot be hidden.
+		frm.dashboard.set_headline_alert(frappe.utils.escape_html(status.message), status.indicator, true);
 	}
 
 	,add_button_list_failed_jobs: function (frm) {

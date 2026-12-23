@@ -3,8 +3,9 @@
 Start with two checks. They answer most questions.
 
 1. **Is the scheduler alive?** Open **BTU Configuration**. In direct mode, click
-   **Send 'ping' to Scheduler**. In webserver mode, look at the top of the form for when the
-   scheduler last polled.
+   **Send 'ping' to Scheduler**. In webserver mode, look at the banner at the top of the form: green means
+   connected, orange means the scheduler has not contacted the site yet, and red means it did and then
+   went quiet.
 2. **Do workers run Tasks?** Click **Create Ping Task (10 s wait)**, then **Run via RQ Worker** on the
    new Task, and check its Task Log.
 

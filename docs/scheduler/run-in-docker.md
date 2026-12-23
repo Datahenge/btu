@@ -102,8 +102,8 @@ docker compose ps          # "healthy" after about a minute
 docker compose logs -f
 ```
 
-The scheduler is working when **BTU Configuration** shows "BTU Scheduler (webserver mode) last polled
-N seconds ago" in green, and a schedule produces BTU Task Logs at its cron times. A quick end-to-end
+The scheduler is working when **BTU Configuration** shows "The BTU Scheduler is connected (last contact
+N seconds ago)" in green, and a schedule produces BTU Task Logs at its cron times. A quick end-to-end
 test: **Create Ping Task (10 s wait)** in BTU Configuration, then give that Task a schedule such as
 `*/3 * * * *`.
 

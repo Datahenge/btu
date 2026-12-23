@@ -1,5 +1,9 @@
 # Upgrade
 
+## BTU 16.3.1
+
+No schema changes and nothing to do beyond updating the app and running `bench restart`. In webserver mode, the BTU Configuration banner now says whether the scheduler has never contacted the site (orange), has gone quiet (red), or is connected (green).
+
 ## BTU 16.3.0
 
 **Run `migrate` after upgrading.** This release adds a table to BTU Configuration, so it changes the
