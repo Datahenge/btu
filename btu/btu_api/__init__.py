@@ -157,7 +157,8 @@ class TransientTask:
 		document_name = frappe.generate_hash(
 			"BTU", 12
 		)  # Don't use the Naming Series; transient documents just get hash names.
-		# NOTE: Ignoring permissions, because employees should never have access to BTU Tasks.
+		# NOTE: Ignoring permissions, because normally only a small subset of employees, with appropriate
+		# technical and system know-how, would be granted access to BTU Tasks.
 		doc_task.flags.ignore_permissions = 1
 		doc_task.insert(set_name=document_name)
 		doc_task.submit()
