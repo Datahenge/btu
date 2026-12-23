@@ -202,6 +202,8 @@ frappe.ui.form.on('BTU Configuration', {
 				checked: !each.risky,
 			}));
 			const chosen = () => (dialog.get_value('choices') || []).concat(existing);
+			// Always shown, and redrawn as you tick: what the list would block. A Task the table already
+			// covers is never counted, so it never gets a red warning.
 			const preview = () => {
 				frappe.xcall('btu.btu_core.task_policy.preview_task_prefixes', {prefixes: JSON.stringify(chosen())}).then((result) => {
 					const esc = frappe.utils.escape_html;
@@ -216,8 +218,8 @@ frappe.ui.form.on('BTU Configuration', {
 				title: __('Suggested Allowed Prefixes'),
 				fields: [
 					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks.<br>Entries that give Tasks operating-system access (such as os or subprocess) start unticked.')}</p>`},
-					{fieldtype: 'MultiCheck', fieldname: 'choices', options: options, columns: 1},
 					{fieldtype: 'HTML', fieldname: 'preview'},
+					{fieldtype: 'MultiCheck', fieldname: 'choices', options: options, columns: 1},
 				],
 				primary_action_label: __('Add to table'),
 				primary_action: () => {
@@ -231,11 +233,11 @@ frappe.ui.form.on('BTU Configuration', {
 					dialog.hide();
 					frappe.show_alert({message: __('Added. Review the table, then Save to turn the allow-list on.'), indicator: 'green'});
 				},
-				secondary_action_label: __('Preview'),
-				secondary_action: preview,
 			});
 			dialog.get_field('choices').$wrapper.find('.control-label').hide();  // the list needs no "Prefixes" label
+			dialog.get_field('choices').$wrapper.on('change', 'input', preview);
 			dialog.show();
+			preview();
 		});
 	}
 

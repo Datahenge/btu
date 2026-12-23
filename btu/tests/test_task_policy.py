@@ -1456,6 +1456,104 @@ class TestWarningPlacement(unittest.TestCase):
 				self.assertNotIn("<img", warning["html"])
 
 
+class TestBlockedTasksWarning(unittest.TestCase):
+	"""Existing Tasks the list blocks: said at the top of the form and on the Security tab, in red."""
+
+	ROWS: ClassVar[list[tuple[str, str]]] = [
+		("T1", "platform.node"),
+		("T2", "time.time"),
+		("T3", "os.getcwd"),
+		("T4", "btu.x.y"),
+		("T5", ""),
+	]
+
+	def _warnings(self, policy: TaskPolicy, rows=None) -> dict[str, dict]:
+		found = task_policy._warnings(
+			policy, "ops@example.com", list(self.ROWS if rows is None else rows), []
+		)
+		return {each["code"]: each for each in found}
+
+	def test_blocked_tasks_are_a_red_warning(self) -> None:
+		warning = self._warnings(_policy("platform"))["blocked_tasks"]
+		self.assertEqual(warning["severity"], "red")
+		self.assertIn("3 Tasks are blocked by the allow-list and cannot be saved or run", warning["short"])
+
+	def test_it_names_the_tasks_and_their_functions_at_the_top_and_beside_the_table(self) -> None:
+		warning = self._warnings(_policy("platform"))["blocked_tasks"]
+		for text in (warning["short"], warning["html"]):
+			for name, function in (("T2", "time.time"), ("T3", "os.getcwd")):
+				self.assertIn(name, text)
+				self.assertIn(f"<code>{function}</code>", text)
+			self.assertNotIn("T1", text)  # allowed by 'platform'
+			self.assertNotIn("T4", text)  # btu is always allowed
+		self.assertEqual(warning["field"], task_policy.TABLE_FIELD_WARNING)
+		self.assertEqual(warning["goto"], "allowed_task_prefixes")
+
+	def test_a_task_with_no_function_is_blocked_too(self) -> None:
+		self.assertIn("T5", self._warnings(_policy("platform"))["blocked_tasks"]["html"])
+
+	def test_no_warning_when_nothing_is_blocked(self) -> None:
+		with_functions = self.ROWS[:4]  # T5 has no function, which is always blocked
+		self.assertNotIn(
+			"blocked_tasks", self._warnings(_policy("platform", "time", "os"), rows=with_functions)
+		)
+		everything = _policy("platform.node", "time.time", "os.getcwd")
+		self.assertEqual(self._warnings(everything, rows=self.ROWS[:4]).get("blocked_tasks"), None)
+
+	def test_a_task_the_table_already_covers_is_never_warned_about(self) -> None:
+		warning = self._warnings(_policy("platform.node", "time.time"))["blocked_tasks"]
+		self.assertNotIn("T1", warning["html"])
+		self.assertNotIn("T2", warning["html"])
+		self.assertIn("T3", warning["html"])
+
+	def test_no_warning_while_the_list_is_off(self) -> None:
+		"""Nothing is blocked on an open site; the 'allow-list is off' warning covers that case."""
+		self.assertNotIn("blocked_tasks", self._warnings(UNRESTRICTED))
+
+	def test_both_lists_count_when_site_config_is_set(self) -> None:
+		layered = TaskPolicy(("platform", "time"), SOURCE_SITE_CONFIG, additional_prefixes=("platform",))
+		warning = self._warnings(layered)["blocked_tasks"]
+		self.assertIn("T2", warning["html"])  # site_config allows time, the table does not
+
+	def test_the_banner_names_three_and_counts_the_rest(self) -> None:
+		rows = [(f"T{i}", "os.getcwd") for i in range(10)]
+		warning = self._warnings(_policy("platform"), rows=rows)["blocked_tasks"]
+		self.assertIn("10 Tasks are blocked", warning["short"])
+		self.assertIn("T0", warning["short"])
+		self.assertIn("T2", warning["short"])
+		self.assertNotIn("T3", warning["short"])
+		self.assertIn("and 7 more", warning["short"])
+
+	def test_the_full_list_beside_the_table_is_bounded_and_says_so(self) -> None:
+		rows = [(f"T{i}", "os.getcwd") for i in range(30)]
+		html = self._warnings(_policy("platform"), rows=rows)["blocked_tasks"]["html"]
+		self.assertEqual(html.count("<li>"), task_policy.MAX_TASKS_SHOWN * 2 + 1)
+		self.assertIn("and 20 more", html)
+
+	def test_one_task_is_singular(self) -> None:
+		warning = self._warnings(_policy("platform"), rows=[("T2", "time.time")])["blocked_tasks"]
+		self.assertIn("1 Task is blocked by the allow-list", warning["short"])
+
+	def test_everything_from_a_user_is_escaped(self) -> None:
+		nasty = "<img src=x onerror=alert(1)>"
+		warning = self._warnings(_policy("platform"), rows=[(nasty, f"x.{nasty}")])["blocked_tasks"]
+		self.assertNotIn("<img", warning["short"] + warning["html"])
+
+	def test_the_status_carries_it_to_the_form(self) -> None:
+		database = mock.MagicMock()
+		database.get_single_value.return_value = "ops@example.com"
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=_policy("platform")),
+			mock.patch.object(frappe, "db", database),
+			mock.patch.object(frappe, "local", SimpleNamespace(site="s1")),
+			mock.patch.object(task_policy, "_task_rows", return_value=list(self.ROWS)),
+		):
+			status = task_policy.policy_status()
+		codes = [each["code"] for each in status["warnings"]]
+		self.assertIn("blocked_tasks", codes)
+		self.assertEqual(status["warning_count"], len(status["warnings"]))
+
+
 class TestPolicyStatusForTheTab(unittest.TestCase):
 	def _status(self, policy: TaskPolicy, user="ops@example.com", rows=()):
 		database = mock.MagicMock()
@@ -2317,17 +2415,25 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		site = script[script.index("show_site_config_suggestion: function") : start]
 		self.assertNotIn("exclude", site)
 
-	def test_the_table_dialog_has_preview_beside_add_to_table_in_the_footer(self) -> None:
+	def test_the_blocked_tasks_are_shown_in_the_dialog_all_the_time_with_no_preview_button(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
 		start = script.index("show_table_suggestion: function")
 		body = script[start : script.index("\n\n\t,", start)]
-		self.assertIn("primary_action_label: __('Add to table')", body)
-		self.assertIn("secondary_action_label: __('Preview')", body)
-		self.assertIn("secondary_action: preview", body)
-		self.assertNotIn("preview_button", body)  # no longer a Button field in the body of the dialog
+		self.assertNotIn("secondary_action", body)  # no Preview button
+		self.assertNotIn("preview_button", body)
 		self.assertNotIn("Preview: which Tasks would be blocked?", body)
+		self.assertIn("primary_action_label: __('Add to table')", body)
+		# the result sits above the list of suggestions
+		self.assertLess(body.index("fieldname: 'preview'"), body.index("fieldname: 'choices'"))
+		# it is drawn when the dialog opens and again whenever a box is ticked or unticked
+		self.assertIn("'change', 'input', preview", body)
+		self.assertIn("dialog.show();\n\t\t\tpreview();", body)
+		# and it is red when something would be blocked
+		self.assertIn('class="text-danger"', body)
+		# it counts the ticked suggestions together with the table, so a Task the table covers is never listed
+		self.assertIn("concat(existing)", body)
 
 	def test_the_docs_explain_how_exact_an_entry_should_be(self) -> None:
 		page = REPOSITORY_ROOT / "docs/using/task-allow-list.md"

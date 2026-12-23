@@ -75,6 +75,7 @@ RISKY_MODULES: frozenset[str] = frozenset(
 )
 
 MAX_TASKS_SHOWN = 5
+BANNER_TASKS = 3  # Tasks named in the one-line banner before "and N more"
 
 
 class TaskPolicyViolation(frappe.PermissionError):
@@ -544,6 +545,34 @@ def _warnings(
 				"goto": "allowed_task_prefixes",
 				"short": f"<b>{who} that can run commands or change files.</b>",
 				"html": f"<b>{who} that can run commands or change files:</b><ul>{shown}{tail}</ul>",
+			}
+		)
+	blocked = [
+		(name, text)
+		for name, text in rows
+		if policy.enforced and not (_is_dotted_path(text) and policy.allows(text))
+	]
+	if blocked:
+		shown = "".join(
+			f"<li>{_escaped(name)}: {_code(text or '(no function)')}</li>"
+			for name, text in blocked[: MAX_TASKS_SHOWN * 2]
+		)
+		more = len(blocked) - MAX_TASKS_SHOWN * 2
+		tail = f"<li><i>and {more} more</i></li>" if more > 0 else ""
+		who = "1 Task is" if len(blocked) == 1 else f"{len(blocked)} Tasks are"
+		first = ", ".join(
+			f"{_escaped(name)} ({_code(text or '(no function)')})" for name, text in blocked[:BANNER_TASKS]
+		)
+		extra = f", and {len(blocked) - BANNER_TASKS} more" if len(blocked) > BANNER_TASKS else ""
+		found.append(
+			{
+				"code": "blocked_tasks",
+				"severity": "red",
+				"field": TABLE_FIELD_WARNING,
+				"goto": "allowed_task_prefixes",
+				"short": f"<b>{who} blocked by the allow-list and cannot be saved or run:</b> {first}{extra}.",
+				"html": f"<b>{who} blocked by the allow-list and cannot be saved or run:</b>"
+				f"<ul>{shown}{tail}</ul>Add each function to the table to allow it.",
 			}
 		)
 	allowed_risky = list(

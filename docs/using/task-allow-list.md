@@ -138,8 +138,9 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
    **`os.getcwd`**, *"Used by 1 BTU Task: BTU-000000045"*. Functions that give Tasks operating-system
    access (such as `os` or `subprocess`) start **unticked**. Anything the table already covers is left
    out, so the list only offers what is new.
-3. Choose **Preview**, beside **Add to table**, to see which Tasks the list would block. It checks the
-   text of each path only.
+3. Read the line at the top of the dialog. It is always shown, and updates as you tick: **in red, which
+   Tasks the list would block**, or in green that none would be. A Task the table already covers is never
+   listed. It checks the text of each path only.
 4. Choose **Add to table**, review the rows, and **Save**. Each row is an exact function.
 
 The suggestion starts from what your Tasks use today, so turning the list on does not stop them. It is
@@ -176,6 +177,7 @@ does.
 | **The allow-list is off.** Any BTU Task can call *any* Python function on this server. | No list is set. | Turn it on. |
 | **Scheduled Tasks run as Administrator** | *Run Scheduled Tasks As* is Administrator or blank. | [Use a dedicated user](#run-scheduled-tasks-as-a-dedicated-user). |
 | **N Tasks call functions that can run commands or change files** | The list is off, and a Task calls `os`, `subprocess`, `shutil`, `builtins` or a similar module. Listed by name. | Review them. They are blocked once a list is on, unless you allow them. |
+| *(red)* **N Tasks are blocked by the allow-list and cannot be saved or run** | A list is on, and an existing Task calls a function it does not allow. Listed by name, with the function. | Add each function to the table, or change the Task. |
 | **`os` is on the allow-list** (or another risky module) | A listed entry gives Tasks operating-system, file or import access. | Keep it only if you intend that. |
 | *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |
 | **Table rows not covered by `site_config.json`** | A row sits outside the `site_config.json` list. | Remove the row. Nothing under it can run. |
@@ -226,7 +228,7 @@ A module entry also allows functions added to that module later, so
 [list exact functions where you can](#how-exact-should-an-entry-be).
 
 **Does turning it on stop my existing Tasks?**
-Only if they call something you did not list. Use **Suggest from existing Tasks** and **Preview** first.
+Only if they call something you did not list. Open **Suggest from existing Tasks** first: it shows, in red, which Tasks a list would block.
 
 **My Task was blocked after an upgrade. Why?**
 Upgrading never turns the list on. Someone, or a `site_config.json` change, set one. Check the Security
