@@ -138,7 +138,7 @@ class TaskComponentWrapper:
 		policy = task_policy.current_policy()
 		try:
 			task_policy.enforce_function_string(self.function_path, policy)
-			module_path, func_name = self.function_path.rsplit(".", 1)
+			module_path, func_name = task_policy.path_to_import(self.function_path, policy).rsplit(".", 1)
 			function_to_call = getattr(importlib.import_module(module_path), func_name)
 			task_policy.enforce_callable(self.function_path, function_to_call, policy)
 		except task_policy.TaskPolicyViolation as error:

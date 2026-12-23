@@ -1917,28 +1917,33 @@ class TestRunLaterRefusals(unittest.TestCase):
 		connection.hset.assert_not_called()
 
 
+def _install_packages(test: unittest.TestCase, files: dict[str, str]) -> Path:
+	"""Write ``files`` into a temporary folder that is on sys.path for the length of ``test``."""
+	import sys
+	import tempfile
+
+	folder = tempfile.TemporaryDirectory()
+	test.addCleanup(folder.cleanup)
+	root = Path(folder.name)
+	for name, text in files.items():
+		target = root / name
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_text(text)
+	patcher = mock.patch.object(sys, "path", [folder.name, *sys.path])
+	patcher.start()
+	test.addCleanup(patcher.stop)
+	task_policy.resolve_definition.cache_clear()
+	test.addCleanup(task_policy.resolve_definition.cache_clear)
+	return root
+
+
 class TestResolveDefinition(unittest.TestCase):
 	"""A Task's stored path can be a re-export. The allow-list judges the real function, found by reading."""
 
 	resolve = staticmethod(task_policy.resolve_definition)
 
 	def _install(self, files: dict[str, str]) -> Path:
-		import sys
-		import tempfile
-
-		folder = tempfile.TemporaryDirectory()
-		self.addCleanup(folder.cleanup)
-		root = Path(folder.name)
-		for name, text in files.items():
-			target = root / name
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_text(text)
-		patcher = mock.patch.object(sys, "path", [folder.name, *sys.path])
-		patcher.start()
-		self.addCleanup(patcher.stop)
-		task_policy.resolve_definition.cache_clear()
-		self.addCleanup(task_policy.resolve_definition.cache_clear)
-		return root
+		return _install_packages(self, files)
 
 	PACKAGE: ClassVar[dict[str, str]] = {
 		"respkg/__init__.py": "from .impl import nightly\nfrom .impl import nightly as run\nfrom .impl import Job\n",
@@ -2208,6 +2213,181 @@ class TestRefusalsAreSafeToShow(unittest.TestCase):
 			task_policy.throw_for_user(error)
 		throw.assert_called_once()
 		self.assertEqual(throw.call_args.args, (str(error), TaskPolicyViolation))
+
+
+class TestOnlyTheCheckedModuleIsImported(_ThrowsLikeFrappe):
+	"""A module outside the list that merely re-exports an allowed function must not be imported.
+
+	vendor/compat.py does `from okpkg.tasks import job`. A Task naming `vendor.compat.job` is judged as
+	`okpkg.tasks.job`, which is allowed, so the module that gets imported must be okpkg.tasks, not
+	vendor.compat, whose top-level code would otherwise run although it is not on the list.
+	"""
+
+	def setUp(self) -> None:
+		super().setUp()
+		self.root = _install_packages(
+			self,
+			{
+				"okpkg/__init__.py": "",
+				"okpkg/tasks.py": "def job():\n    return 'ran'\n",
+				"vendor/__init__.py": "",
+				"vendor/compat.py": "open(__file__ + '.ran', 'w').write('x')\nfrom okpkg.tasks import job\n",
+			},
+		)
+		self.policy = TaskPolicy(("okpkg.tasks.job",), SOURCE_CONFIGURATION)
+
+	def _marker(self) -> Path:
+		return self.root / "vendor" / "compat.py.ran"
+
+	def _assert_vendor_never_ran(self) -> None:
+		import sys
+
+		self.assertFalse(self._marker().exists(), "vendor.compat's top-level code ran")
+		self.assertNotIn("vendor.compat", sys.modules)
+
+	def test_the_path_passes_the_check_because_its_function_is_allowed(self) -> None:
+		task_policy.enforce_function_string("vendor.compat.job", self.policy)
+
+	def test_the_importable_path_is_where_the_function_is_defined(self) -> None:
+		self.assertEqual(task_policy.path_to_import("vendor.compat.job", self.policy), "okpkg.tasks.job")
+
+	def test_with_no_list_the_path_is_imported_as_written(self) -> None:
+		self.assertEqual(task_policy.path_to_import("vendor.compat.job", UNRESTRICTED), "vendor.compat.job")
+
+	def test_saving_a_task_does_not_import_the_unlisted_module(self) -> None:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = "vendor.compat.job"
+		task.queue_name = "default"
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=self.policy),
+			mock.patch.object(btu_task, "validate_rq_queue_name"),
+		):
+			task.validate()
+		self._assert_vendor_never_ran()
+
+	def test_running_a_task_from_the_web_server_does_not_import_it_either(self) -> None:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = "vendor.compat.job"
+		with mock.patch.object(task_policy, "current_policy", return_value=self.policy):
+			function = task._callable_function()
+		self.assertEqual(function(), "ran")
+		self._assert_vendor_never_ran()
+
+	def test_a_worker_does_not_import_it(self) -> None:
+		result, called, _ = TestTaskRunnerEnforcement()._run("vendor.compat.job", self.policy)
+		self.assertTrue(result.okay)
+		self.assertEqual(len(called), 1)
+		self._assert_vendor_never_ran()
+
+	def test_a_component_does_not_import_it(self) -> None:
+		write_log, _, _ = TestComponentsAreChecked()._run("vendor.compat.job", self.policy)
+		self.assertTrue(write_log.call_args.kwargs["result"].okay)
+		self._assert_vendor_never_ran()
+
+	def test_listing_the_unlisted_module_would_not_be_needed_and_is_not_assumed(self) -> None:
+		policy = TaskPolicy(
+			("vendor.compat.job",), SOURCE_CONFIGURATION
+		)  # lists the alias, not the real function
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_function_string("vendor.compat.job", policy)
+		self._assert_vendor_never_ran()
+
+
+class TestMoreResolution(unittest.TestCase):
+	def test_a_plain_assignment_alias_is_followed(self) -> None:
+		_install_packages(
+			self,
+			{"assigned/__init__.py": "def _impl(): pass\nnightly = _impl\n", "assigned/other.py": "x = 1\n"},
+		)
+		self.assertEqual(task_policy.resolve_definition("assigned.nightly"), "assigned._impl")
+
+	def test_a_chain_of_assignments_and_imports(self) -> None:
+		_install_packages(
+			self,
+			{
+				"chained/__init__.py": "from .impl import work as _w\nrun = _w\nstart = run\n",
+				"chained/impl.py": "def work(): pass\n",
+			},
+		)
+		self.assertEqual(task_policy.resolve_definition("chained.start"), "chained.impl.work")
+
+	def test_an_assignment_that_is_not_a_plain_name_is_left_alone(self) -> None:
+		_install_packages(
+			self, {"complex_alias/__init__.py": "class K:\n    def go(self): pass\n_k = K()\nrun = _k.go\n"}
+		)
+		self.assertEqual(task_policy.resolve_definition("complex_alias.run"), "complex_alias.run")
+
+	def test_a_later_def_replaces_an_earlier_import_of_the_same_name(self) -> None:
+		_install_packages(
+			self,
+			{
+				"shadow/__init__.py": "from .impl import work\ndef work(): pass\n",
+				"shadow/impl.py": "def work(): pass\n",
+			},
+		)
+		self.assertEqual(task_policy.resolve_definition("shadow.work"), "shadow.work")
+
+	def test_the_suggested_entry_for_an_assignment_alias_is_the_one_the_runtime_will_see(self) -> None:
+		_install_packages(self, {"aliased/__init__.py": "def _impl(): pass\nnightly = _impl\n"})
+		records = [{"name": "T1", "function_string": "aliased.nightly"}]
+		with mock.patch.object(frappe, "get_all", return_value=records):
+			suggestion = task_policy.suggest_prefixes(task_policy._task_rows())[0]["prefix"]
+		runtime = SimpleNamespace(__module__="aliased", __qualname__="_impl")
+		policy = TaskPolicy((suggestion,), SOURCE_CONFIGURATION)
+		task_policy.enforce_function_string("aliased.nightly", policy)
+		task_policy.enforce_callable("aliased.nightly", runtime, policy)  # passes: the names agree
+
+
+class TestEmptyListAsText(unittest.TestCase):
+	parse = staticmethod(task_policy._parse_site_config_value)
+
+	def test_the_text_of_an_empty_list_means_off_like_a_real_empty_list(self) -> None:
+		for raw in ([], "[]", " [] ", "[ ]"):
+			with self.subTest(raw=raw):
+				self.assertIsNone(self.parse(raw))
+
+	def test_a_text_list_with_entries_still_works(self) -> None:
+		self.assertEqual(self.parse('["a", "b"]').prefixes, ("a", "b"))
+
+	def test_broken_text_still_fails_closed(self) -> None:
+		self.assertTrue(self.parse("[oops").enforced)
+
+
+class TestRunLaterUniqueIdentifier(unittest.TestCase):
+	def _exists(self, entries: dict[str, dict[str, str]], wanted: str) -> bool:
+		from btu.btu_core import run_later
+
+		connection = mock.MagicMock()
+		connection.scan_iter.return_value = list(entries)
+		connection.hget.side_effect = lambda key, field: entries[key].get(field)
+		with mock.patch.object(run_later, "new_redis_queue_connection", return_value=connection):
+			return run_later.exists_unique_identifier(wanted)
+
+	def test_a_pending_entry_with_that_identifier_counts(self) -> None:
+		self.assertTrue(self._exists({"k": {"unique_identifier": "nightly", "status": "pending"}}, "nightly"))
+
+	def test_a_refused_entry_does_not_block_a_new_request(self) -> None:
+		"""Otherwise, after fixing the allow-list, the integration's retry would be skipped as 'already pending'."""
+		self.assertFalse(
+			self._exists({"k": {"unique_identifier": "nightly", "status": "refused"}}, "nightly")
+		)
+
+	def test_a_refused_entry_does_not_hide_a_pending_one(self) -> None:
+		entries = {
+			"old": {"unique_identifier": "nightly", "status": "refused"},
+			"new": {"unique_identifier": "nightly", "status": "pending"},
+		}
+		self.assertTrue(self._exists(entries, "nightly"))
+
+	def test_other_identifiers_are_unaffected(self) -> None:
+		self.assertFalse(self._exists({"k": {"unique_identifier": "other", "status": "pending"}}, "nightly"))
+
+	def test_a_refused_entry_expires(self) -> None:
+		from btu.btu_core import run_later
+
+		connection = TestRunLaterRefusals()._poll(side_effect=TaskPolicyViolation("refused"))
+		connection.expire.assert_called_once_with("btu_scheduler:run_later:1", run_later.REFUSED_KEEP_SECONDS)
+		self.assertEqual(run_later.REFUSED_KEEP_SECONDS, 7 * 24 * 3600)
 
 
 class TestBTUTaskValidate(_ThrowsLikeFrappe):

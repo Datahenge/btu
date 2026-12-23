@@ -66,16 +66,19 @@ class BTUConfiguration(Document):
 		]
 		risky = [each for each in added if task_policy.is_risky_entry(each)]
 		if risky:
-			listed = ", ".join(f"'{each}'" for each in risky)
+			# Two whole sentences, not one assembled from translated words: that translates correctly.
+			if len(risky) == 1:
+				message = _(
+					"'{0}' is now on the allow-list. Tasks may run operating-system, file and import "
+					"functions such as os.system. Keep it only if you intend that."
+				).format(risky[0])
+			else:
+				message = _(
+					"{0} are now on the allow-list. Tasks may run operating-system, file and import "
+					"functions such as os.system. Keep them only if you intend that."
+				).format(", ".join(f"'{each}'" for each in risky))
 			frappe.msgprint(
-				_(
-					"{0} {1} now on the allow-list. Tasks may run operating-system, file and import "
-					"functions such as os.system. Keep {2} only if you intend that."
-				).format(
-					listed,
-					_("is") if len(risky) == 1 else _("are"),
-					_("it") if len(risky) == 1 else _("them"),
-				),
+				message,
 				title=_("Risky Prefix"),
 				indicator="orange",
 			)

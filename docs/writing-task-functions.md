@@ -18,10 +18,11 @@ After you change the function, restart the workers (`bench restart`), or they'll
 old code.
 
 !!! warning "The site may restrict which functions Tasks can call"
-    If your site uses the [allow-list](using/task-allow-list.md), a Task can call **only** functions
-    under `btu` and the prefixes on the list. A function outside them is refused when the Task is
-    saved, and again each time it runs. If you add a new app, ask whoever runs the site to add its
-    prefix.
+    If your site uses the [allow-list](using/task-allow-list.md), a Task can call **only** BTU's own
+    sample and diagnostic functions and the entries on the list. A function outside them is refused when
+    the Task is saved, and again each time it runs. If you add a new app, ask whoever runs the site to
+    add its functions. Decorate with `functools.wraps`, or BTU will see the decorator's wrapper instead
+    of your function.
 
 ## Arguments
 

@@ -273,12 +273,16 @@ class TaskRunner:
 			# The allow-list is checked here too, not only when the Task is saved: a Task stored before the
 			# list existed, or written straight to the database, still has to pass.
 			task_policy.enforce_function_string(self.btu_task.function_string, policy)
+			# Import what was checked: with a list in force, the module where the function is defined.
+			import_module_path, import_function_name = TaskRunner.split_function_path(
+				task_policy.path_to_import(self.btu_task.function_string, policy)
+			)
 			module_object = importlib.import_module(
-				self.module_path()
+				import_module_path
 			)  # Need to import the function's module into scope.
-			function_to_call = getattr(module_object, self.function_name())
+			function_to_call = getattr(module_object, import_function_name)
 			task_policy.enforce_callable(self.btu_task.function_string, function_to_call, policy)
-			logger.info("Calling function '%s' in module '%s'.", self.function_name(), self.module_path())
+			logger.info("Calling function '%s' in module '%s'.", import_function_name, import_module_path)
 			logger.debug("Keyword arguments: %s", self.kwarg_dict)
 
 			# Option 1: Function output will be routed to Standard Output, and saved to a log file on disk.

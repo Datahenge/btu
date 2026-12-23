@@ -162,6 +162,9 @@ def _parse_site_config_value(raw: Any) -> TaskPolicy | None:
 			except ValueError:
 				entries = []
 				problems.append(f"{SITE_CONFIG_KEY} looks like a JSON list but is not valid JSON.")
+			else:
+				if entries == []:
+					return None  # the text "[]" (set-config without --parse) means the same as a real []
 		else:
 			entries = text.split(",")
 	elif isinstance(raw, (list, tuple)):
@@ -290,6 +293,18 @@ def enforce_function_string(function_string: str | None, policy: TaskPolicy | No
 	if not policy.allows(defined_at):
 		detail = f"It is defined at '{_escaped(defined_at)}'." if defined_at != function_string else ""
 		raise TaskPolicyViolation(_violation_message(function_string, policy, detail))
+
+
+def path_to_import(function_string: str, policy: TaskPolicy | None = None) -> str:
+	"""The dotted path to import and call for ``function_string``.
+
+	While a list is in force this is where the function is really defined (``resolve_definition``), and
+	that module is the one that was checked. Importing the module named in the path text instead would
+	run the import-time code of a module that is not on the list, if it merely re-exports an allowed
+	function. With no list it is the path as it was written.
+	"""
+	policy = policy or current_policy()
+	return resolve_definition(function_string) if policy.enforced else function_string
 
 
 def enforce_callable(function_string: str, function: Any, policy: TaskPolicy | None = None) -> None:
@@ -464,7 +479,14 @@ def _binding_nodes(statements: list[ast.stmt]) -> dict[str, tuple[ast.stmt, ast.
 	found: dict[str, tuple[ast.stmt, ast.alias | None]] = {}
 	for node in statements:
 		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-			found.setdefault(node.name, (node, None))
+			found[node.name] = (node, None)  # a later def replaces an earlier import of the same name
+		elif (
+			isinstance(node, ast.Assign)
+			and len(node.targets) == 1
+			and isinstance(node.targets[0], ast.Name)
+			and isinstance(node.value, ast.Name)
+		):
+			found.setdefault(node.targets[0].id, (node, None))  # nightly = _impl
 		elif isinstance(node, ast.ImportFrom):
 			for alias in node.names:
 				if alias.name != "*":
@@ -527,6 +549,8 @@ def _resolve_definition(path: str, hops: int) -> str:
 		target = _import_from_target(spec, node)
 		if target:
 			return _resolve_definition(".".join([target, alias.name, *remaining[1:]]), hops + 1)
+	if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
+		return _resolve_definition(".".join([spec.name, node.value.id, *remaining[1:]]), hops + 1)
 	return path  # defined right here (or not something we can follow)
 
 

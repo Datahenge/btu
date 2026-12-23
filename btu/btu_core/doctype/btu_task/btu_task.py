@@ -92,11 +92,11 @@ class BTUTask(Document):
 
 	def _function_name(self) -> str:
 		"""Return the function name from this task's function string."""
-		return FunctionPathString(self.function_string).function_name()
+		return FunctionPathString(task_policy.path_to_import(self.function_string)).function_name()
 
 	def _imported_module(self) -> ModuleType:
 		"""Return the imported module for this task's function string."""
-		return FunctionPathString(self.function_string).create_module_object()
+		return FunctionPathString(task_policy.path_to_import(self.function_string)).create_module_object()
 
 	def _callable_function(self) -> Callable[..., Any]:
 		"""Return the callable function associated with this BTU Task."""
@@ -123,7 +123,7 @@ class BTUTask(Document):
 		policy = task_policy.current_policy()
 		try:
 			task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
-			FunctionPathString(self.function_string, debug).validate()
+			FunctionPathString(task_policy.path_to_import(self.function_string, policy), debug).validate()
 			self._check_function_against_policy(policy)
 		except task_policy.TaskPolicyViolation as error:
 			task_policy.throw_for_user(error)  # shown in the Desk, not a bare 403

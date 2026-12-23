@@ -60,7 +60,8 @@ When a list is in force, BTU checks **twice**:
 1. **The path**, before anything is imported. It is judged by where its function is really defined,
    found by reading the source, never by running it: if `myapp.tasks.nightly` is just imported from
    `myapp.tasks.impl`, it is judged as `myapp.tasks.impl.nightly`. (This is also the name the
-   suggestions offer.) A path outside the list is refused, and its module is not loaded.
+   suggestions offer.) A path outside the list is refused before anything for it is imported, and the module BTU then
+   imports is the one where the function is defined, not a module that merely re-exports it.
 2. **What the function really is.** `myapp.tasks.os.system` starts with an allowed prefix, but it
    resolves to `os.system`, which is really `posix.system`. BTU refuses it. This check uses the
    function's full name, so an entry for one exact function works, and for the same reason allowing
