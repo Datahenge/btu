@@ -16,12 +16,14 @@ from typing import Any
 
 # Frappe
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 # BTU
 from btu import Result, dict_to_dateless_dict, get_system_datetime_now, make_datetime_naive
 from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
 from btu.btu_core.form_options import validate_rq_queue_name
+from btu.btu_core.permissions import authorize_doc_method
 from btu.btu_core.task_defaults import (
 	TASK_DEFAULT_FIELDS,
 	apply_task_defaults_from_configuration,
@@ -79,6 +81,8 @@ class BTUTask(Document):
 	@frappe.whitelist()
 	def revert_to_draft(self) -> None:
 		"""Revert the BTU Task and child email recipients to draft status."""
+		# Reloads from the database first: the child rows named below must not come from the request.
+		authorize_doc_method(self)
 		frappe.db.set_value(self.doctype, self.name, "docstatus", 0)
 		for each_email in self.email_recipients:
 			frappe.db.set_value(each_email.doctype, each_email.name, "docstatus", 0)
@@ -239,8 +243,28 @@ class BTUTask(Document):
 		return result
 
 	@frappe.whitelist()
+	def btn_run_on_webserver(self) -> tuple[str, bool, str | None]:
+		"""Run this Task in the web server process: the 'Run on Web Server' button.
+
+		Only a web request reaches this method, so unlike ``run_task_on_webserver()`` it knows where
+		it is running, and can enforce the checks that belong to the web server.
+		"""
+		authorize_doc_method(self)
+		if self.run_only_as_worker:
+			frappe.throw(
+				_("BTU Task {0} is marked 'Run only from Workers'. Use 'Run via RQ Worker' instead.").format(
+					self.name
+				)
+			)
+		return self.run_task_on_webserver()
+
 	def run_task_on_webserver(self) -> tuple[str, bool, str | None]:
-		"""Run a BTU Task on the web server and record the result in a Task Log."""
+		"""Run a BTU Task in the current process and record the result in a Task Log.
+
+		Despite the name, this runs wherever it is called: the web server, an RQ worker, or a console.
+		Deliberately not whitelisted and not permission-checked, because BTU's own code calls it on
+		behalf of users who have no access to BTU Tasks. The button is ``btn_run_on_webserver()``.
+		"""
 		if not self._can_run_on_webserver():
 			return (self._callable_function().__name__, False, None)
 
@@ -292,6 +316,7 @@ class BTUTask(Document):
 		# positionally for any optional parameter beyond self.  Since v15, @whitelist
 		# methods with type hints are validated at runtime; quiet=None fails bool check.
 		# Keep this signature as (self) only; use submit_to_queue() for typed options.
+		authorize_doc_method(self)
 		self.submit_to_queue(quiet=False)
 
 	def submit_to_queue(self, quiet: bool = False) -> None:
