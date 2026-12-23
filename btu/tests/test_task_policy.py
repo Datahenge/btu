@@ -2327,17 +2327,24 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 			with self.subTest(call=call.strip()[:60]):
 				self.assertTrue(call.strip().endswith("true"), "permanent: no close button")
 
-	def test_the_messages_at_the_top_of_both_forms_are_a_step_smaller(self) -> None:
+	def test_the_messages_at_the_top_of_both_forms_look_like_the_warnings_beside_the_fields(self) -> None:
 		for relative in (
 			"btu_core/doctype/btu_configuration/btu_configuration.js",
 			"btu_core/doctype/btu_task/btu_task.js",
 		):
 			with self.subTest(script=relative):
 				script = (BTU_PACKAGE / relative).read_text(encoding="utf-8")
-				self.assertIn(
-					"frm.layout.message.find('.form-message').css('font-size', 'var(--text-sm)')", script
-				)
-		# Done on the form's own message area, not with a global style that would shrink every form's.
+				start = script.index("function btuStyleBanners")
+				body = script[start : script.index("\n}\n", start)]
+				# a step smaller than the form's text
+				self.assertIn("block.css('font-size', 'var(--text-sm)')", body)
+				# Frappe's alert colors (which follow dark mode), for orange and red messages only
+				self.assertIn("{orange: 'warning', red: 'danger'}", body)
+				self.assertIn("var(--alert-bg-${alert})", body)
+				self.assertIn("var(--alert-text-${alert})", body)
+				self.assertNotIn("green", body)  # the scheduler's green status keeps Frappe's own color
+				self.assertIn("btuStyleBanners(frm);", script)
+		# Done on each form's own message area, not with a global style that would restyle every form's.
 		configuration = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
@@ -2345,7 +2352,14 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertNotIn(
 			".form-message", configuration[start : configuration.index("'btu-security-headings'", start)]
 		)
-		self.assertIn("btuShrinkBanners(frm);", configuration)
+
+	def test_the_in_field_warnings_use_the_same_alert_colors(self) -> None:
+		"""The two places a warning appears must agree: orange is alert-warning, red is alert-danger."""
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("warning.severity === 'red' ? 'alert-danger' : 'alert-warning'", script)
+		self.assertIn("{orange: 'warning', red: 'danger'}", script)
 
 	def test_the_on_off_column_is_not_bold(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(

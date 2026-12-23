@@ -1,6 +1,26 @@
 // Copyright (c) 2021-2026, Datahenge LLC and contributors
 // For license information, please see license.txt
 
+function btuStyleBanners(frm) {
+	// The messages at the top look like the warnings beside the fields: Frappe's alert colors (which
+	// also follow dark mode), and a step smaller than the form's text (13px, not 14px). Done per form,
+	// on its own message area, so other forms' messages are unchanged.
+	const alerts = {orange: 'warning', red: 'danger'};
+	frm.layout.message.find('.form-message').each((_, element) => {
+		const block = $(element);
+		block.css('font-size', 'var(--text-sm)');
+		for (const [color, alert] of Object.entries(alerts)) {
+			if (block.hasClass(color)) {
+				block.css({
+					'background': `var(--alert-bg-${alert})`,
+					'border-color': `var(--alert-bg-${alert})`,
+					'color': `var(--alert-text-${alert})`,
+				});
+			}
+		}
+	});
+}
+
 frappe.ui.form.on('BTU Task', {
 	onload(frm) {
 		frm.set_query('queue_name', 'btu.btu_core.form_options.get_rq_queue_names');
@@ -22,8 +42,7 @@ frappe.ui.form.on('BTU Task', {
 		}
 		frm.events._show_active_run(frm);
 		frm.events._show_policy_notice(frm);
-		// The messages at the top are a little smaller than the form's text (13px, not 14px).
-		frm.layout.message.find('.form-message').css('font-size', 'var(--text-sm)');
+		btuStyleBanners(frm);
 	},
 
 	_show_policy_notice(frm) {

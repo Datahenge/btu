@@ -18,10 +18,24 @@ function btuDescribeSuggestion(each) {
 // `headline`, `explanation` and each warning's `html` are built (and escaped) on the server. Everything
 // else that comes from a user is escaped here.
 
-function btuShrinkBanners(frm) {
-	// The messages at the top of the form are a little smaller than the form's text (13px, not 14px).
-	// Done per form, so other forms' messages are unchanged.
-	frm.layout.message.find('.form-message').css('font-size', 'var(--text-sm)');
+function btuStyleBanners(frm) {
+	// The messages at the top look like the warnings beside the fields: Frappe's alert colors (which
+	// also follow dark mode), and a step smaller than the form's text (13px, not 14px). Done per form,
+	// on its own message area, so other forms' messages are unchanged.
+	const alerts = {orange: 'warning', red: 'danger'};
+	frm.layout.message.find('.form-message').each((_, element) => {
+		const block = $(element);
+		block.css('font-size', 'var(--text-sm)');
+		for (const [color, alert] of Object.entries(alerts)) {
+			if (block.hasClass(color)) {
+				block.css({
+					'background': `var(--alert-bg-${alert})`,
+					'border-color': `var(--alert-bg-${alert})`,
+					'color': `var(--alert-text-${alert})`,
+				});
+			}
+		}
+	});
 }
 
 function btuRender(frm, fieldname, html) {
@@ -100,7 +114,7 @@ frappe.ui.form.on('BTU Configuration', {
 		frm.events.show_scheduler_status(frm);
 		frm.events.show_frappe_scheduler_warning(frm);
 		frm.events.show_task_policy(frm);
-		btuShrinkBanners(frm);
+		btuStyleBanners(frm);
 	}
 
 	,show_site_config_suggestion: function (frm) {
