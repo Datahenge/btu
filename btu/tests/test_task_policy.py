@@ -720,6 +720,114 @@ class TestWhitelistedApi(unittest.TestCase):
 		self.assertEqual(get_all.call_args.kwargs["filters"], {"docstatus": ["<", 2]})
 
 
+class TestSiteConfigCommand(unittest.TestCase):
+	"""The command the toolbar button offers for putting a list into site_config.json."""
+
+	command = staticmethod(task_policy.site_config_command)
+
+	def test_the_command_for_a_list(self) -> None:
+		result = self.command(["myapp.tasks", "otherapp.jobs"], "btu-test.localhost")
+		self.assertEqual(
+			result["command"],
+			"bench --site btu-test.localhost set-config btu_allowed_task_prefixes "
+			'\'["myapp.tasks", "otherapp.jobs"]\' --parse\nbench restart',
+		)
+		self.assertEqual(result["prefixes"], ["myapp.tasks", "otherapp.jobs"])
+
+	def test_it_ends_with_a_restart_because_workers_read_site_config_at_start(self) -> None:
+		self.assertTrue(self.command(["a"], "s")["command"].endswith("\nbench restart"))
+
+	def test_entries_are_normalized_deduplicated_and_kept_in_order(self) -> None:
+		result = self.command([" b.x.* ", "a", "b.x", "a."], "s")
+		self.assertEqual(result["prefixes"], ["b.x", "a"])
+
+	def test_entries_that_are_not_module_paths_are_dropped_and_reported(self) -> None:
+		result = self.command(["good", "bad one", "", None, 5, "a/b"], "s")
+		self.assertEqual(result["prefixes"], ["good"])
+		self.assertEqual(result["dropped"], ["bad one", "", None, 5, "a/b"])
+
+	def test_nothing_that_could_break_out_of_the_quotes_survives(self) -> None:
+		attempts = ["a'; rm -rf /; echo '", 'a"; x', "a$(id)", "a`id`", "a\nb", "a;b", "a b", "a|b", "a&b"]
+		result = self.command([*attempts, "fine"], "s")
+		self.assertEqual(result["prefixes"], ["fine"])
+		self.assertEqual(result["command"].count("'"), 2)  # only the pair around the JSON
+		for character in ";$`|&":
+			self.assertNotIn(character, result["command"].split("\n")[0].replace("set-config", ""))
+
+	def test_the_site_name_is_shell_quoted(self) -> None:
+		command = self.command(["a"], "evil; rm -rf /")["command"]
+		self.assertIn("--site 'evil; rm -rf /' set-config", command)
+		self.assertIn("--site plain.localhost set-config", self.command(["a"], "plain.localhost")["command"])
+
+	def test_no_prefixes_means_no_command(self) -> None:
+		for given in ([], ["bad one"], [None]):
+			with self.subTest(given=given):
+				result = self.command(given, "s")
+				self.assertIsNone(result["command"])
+				self.assertEqual(result["json"], "[]")
+
+	def test_btu_is_not_added_because_it_is_always_allowed(self) -> None:
+		self.assertEqual(self.command(["a"], "s")["prefixes"], ["a"])
+
+	def test_a_risky_prefix_the_user_ticked_is_passed_through(self) -> None:
+		"""The dialog leaves risky entries unchecked; if someone ticks one, that is their decision."""
+		self.assertEqual(self.command(["os"], "s")["prefixes"], ["os"])
+
+	def test_the_value_round_trips_through_the_way_btu_reads_site_config(self) -> None:
+		for given in (["myapp.tasks"], ["a", "b.c", "d.e.f"], ["x"] * 3):
+			with self.subTest(given=given):
+				result = self.command(given, "s")
+				parsed = task_policy._parse_site_config_value(json.loads(result["json"]))
+				self.assertEqual(list(parsed.prefixes), result["prefixes"])
+				self.assertEqual(parsed.problems, ())
+				from_text = task_policy._parse_site_config_value(result["json"])
+				self.assertEqual(from_text.prefixes, parsed.prefixes)
+
+	def test_the_key_is_the_documented_one(self) -> None:
+		self.assertEqual(self.command(["a"], "s")["key"], "btu_allowed_task_prefixes")
+		self.assertIn("set-config btu_allowed_task_prefixes ", self.command(["a"], "s")["command"])
+
+
+class TestSiteConfigCommandEndpoint(unittest.TestCase):
+	def _call(self, prefixes, site_config=None):
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(frappe, "local", SimpleNamespace(site="site1.local")),
+			mock.patch.object(task_policy, "site_config_policy", return_value=site_config),
+		):
+			return _plain(task_policy.get_site_config_command)(prefixes)
+
+	def test_it_is_post_only(self) -> None:
+		self.assertEqual(
+			frappe.allowed_http_methods_for_whitelisted_func[task_policy.get_site_config_command], ["POST"]
+		)
+
+	def test_the_role_is_checked_before_anything_else(self) -> None:
+		with (
+			mock.patch.object(frappe, "only_for", side_effect=frappe.PermissionError) as only_for,
+			mock.patch.object(task_policy, "site_config_command") as build,
+			self.assertRaises(frappe.PermissionError),
+		):
+			_plain(task_policy.get_site_config_command)('["a"]')
+		only_for.assert_called_once_with("System Manager")
+		build.assert_not_called()
+
+	def test_it_builds_the_command_for_this_site(self) -> None:
+		result = self._call('["myapp.tasks"]')
+		self.assertIn("--site site1.local set-config", result["command"])
+		self.assertEqual(result["prefixes"], ["myapp.tasks"])
+
+	def test_it_reports_what_site_config_already_says(self) -> None:
+		current = TaskPolicy(("old", "older"), SOURCE_SITE_CONFIG)
+		self.assertEqual(self._call('["a"]', current)["current"], ["old", "older"])
+		self.assertEqual(self._call('["a"]', None)["current"], [])
+
+	def test_nothing_chosen_gives_no_command(self) -> None:
+		for argument in (None, "", "[]"):
+			with self.subTest(argument=argument):
+				self.assertIsNone(self._call(argument)["command"])
+
+
 class TestPolicyStatus(unittest.TestCase):
 	def _status(self, policy: TaskPolicy, scheduled_user, rows=()) -> dict:
 		database = mock.MagicMock()
@@ -1155,6 +1263,17 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn("btu.btu_core.task_policy.get_task_prefix_suggestions", script)
 		self.assertIn("btu.btu_core.task_policy.preview_task_prefixes", script)
 		self.assertIn("btu_task_policy", script)
+
+	def test_the_toolbar_has_its_own_button_for_the_site_config_list(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("Suggest site_config.json List", script)
+		self.assertIn("frm.add_custom_button(__('Suggest site_config.json List')", script)
+		self.assertIn("btu.btu_core.task_policy.get_site_config_command", script)
+		self.assertIn("copy_to_clipboard", script)
+		# ...and the Security tab's button still only fills the table.
+		self.assertIn("frm.add_child('allowed_task_prefixes'", script)
 
 	def test_the_task_script_reads_the_notice_the_server_sends(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_task/btu_task.js").read_text(encoding="utf-8")

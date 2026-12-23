@@ -13,6 +13,56 @@ frappe.ui.form.on('BTU Configuration', {
 		frm.events.show_scheduler_status(frm);
 		frm.events.show_frappe_scheduler_warning(frm);
 		frm.events.show_task_policy(frm);
+		frm.events.add_button_site_config_suggestion(frm);
+	}
+
+	,add_button_site_config_suggestion: function (frm) {
+		// A top-level button, separate from the Security tab's "add to the table": this one makes a command
+		// for site_config.json, the list a System Manager cannot change from the Desk.
+		frm.add_custom_button(__('Suggest site_config.json List'), () => frm.events.show_site_config_suggestion(frm));
+	}
+
+	,show_site_config_suggestion: function (frm) {
+		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions').then((suggestions) => {
+			const esc = frappe.utils.escape_html;
+			const policy = (frm.doc.__onload || {}).btu_task_policy || {};
+			const current = policy.source === 'site_config' ? (policy.prefixes || []) : [];
+			const options = suggestions.map((each) => ({
+				label: `${each.prefix}  (${each.count} ${each.count == 1 ? __('Task') : __('Tasks')})${each.risky ? '  ' + __('RISKY: can run commands or change files') : ''}`,
+				value: each.prefix,
+				checked: !each.risky,
+			}));
+			const dialog = new frappe.ui.Dialog({
+				title: __('Suggested site_config.json List'),
+				size: 'large',
+				fields: [
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in site_config.json on the server. Built from the function paths of your existing Tasks; risky entries start unchecked. "btu" is always allowed and need not be listed.')}</p>` +
+						(current.length ? `<p class="text-warning">${__('site_config.json already sets: {0}. Running the command replaces it.', [`<code>${esc(current.join(', '))}</code>`])}</p>` : '')},
+					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
+					{fieldtype: 'HTML', fieldname: 'command'},
+				],
+				primary_action_label: __('Copy command'),
+				primary_action: () => {
+					if (!dialog.command_text) {
+						frappe.show_alert({message: __('Choose at least one prefix.'), indicator: 'orange'});
+						return;
+					}
+					frappe.utils.copy_to_clipboard(dialog.command_text);
+				},
+			});
+			const refresh = () => {
+				const chosen = dialog.get_value('choices') || [];
+				frappe.xcall('btu.btu_core.task_policy.get_site_config_command', {prefixes: JSON.stringify(chosen)}).then((result) => {
+					dialog.command_text = result.command;
+					dialog.get_field('command').$wrapper.html(result.command
+						? `<p>${__('Run this on the server:')}</p><pre style="white-space: pre-wrap;">${esc(result.command)}</pre>`
+						: `<p class="text-muted">${__('Choose at least one prefix.')}</p>`);
+				});
+			};
+			dialog.get_field('choices').$wrapper.on('change', 'input', refresh);
+			dialog.show();
+			refresh();
+		});
 	}
 
 	,show_task_policy: function (frm) {

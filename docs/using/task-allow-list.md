@@ -86,6 +86,19 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 
 The suggestion starts from what your Tasks use today, so turning the list on does not stop them.
 
+### Getting the `site_config.json` command
+
+**Add to table** fills the table, which a System Manager can edit. To make the limit one they cannot
+change, use the **Suggest site_config.json List** button at the top of BTU Configuration instead:
+
+1. Choose **Suggest site_config.json List**. It offers the same suggestions, with risky entries
+   unchecked.
+2. Tick the prefixes you want. The command below the list updates as you tick.
+3. Choose **Copy command**, and run it on the server. It ends with `bench restart`, because the web
+   server and workers read `site_config.json` only when they start.
+
+If `site_config.json` already sets a list, the dialog says so: running the command replaces it.
+
 Other apps that create Tasks through BTU's API (for example one-shot Tasks) are held to the list too,
 so their packages need to be on it.
 

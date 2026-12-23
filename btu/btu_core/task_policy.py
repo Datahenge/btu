@@ -29,6 +29,7 @@ BTU's own package (``btu``) is always allowed.
 from __future__ import annotations
 
 import json
+import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -419,6 +420,47 @@ def _parse_prefix_argument(prefixes: str | list[Any] | None) -> list[Any]:
 			return []
 		return parsed if isinstance(parsed, list) else []
 	return [each for line in text.splitlines() for each in line.split(",")]
+
+
+def site_config_command(prefixes: Iterable[Any], site: str) -> dict[str, Any]:
+	"""The commands that put ``prefixes`` into ``site_config.json`` for ``site``.
+
+	Entries are normalized and de-duplicated, in the order given. Entries that are not module paths are
+	reported in ``dropped`` and left out. Everything left is a dotted identifier, so nothing in the
+	JSON needs shell escaping; the site name is quoted anyway.
+	"""
+	kept: list[str] = []
+	dropped: list[Any] = []
+	for each in prefixes:
+		prefix = normalize_prefix(each)
+		if prefix is None:
+			dropped.append(each)
+		elif prefix not in kept:
+			kept.append(prefix)
+	list_as_json = json.dumps(kept)
+	command = None
+	if kept:
+		command = (
+			f"bench --site {shlex.quote(site)} set-config {SITE_CONFIG_KEY} '{list_as_json}' --parse\n"
+			"bench restart"
+		)
+	return {
+		"prefixes": kept,
+		"dropped": dropped,
+		"json": list_as_json,
+		"command": command,
+		"key": SITE_CONFIG_KEY,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def get_site_config_command(prefixes: str | None = None) -> dict[str, Any]:
+	"""The ``bench set-config`` command for ``prefixes``, for the BTU Configuration toolbar. System Manager only."""
+	frappe.only_for("System Manager")
+	result = site_config_command(_parse_prefix_argument(prefixes), frappe.local.site)
+	current = site_config_policy()
+	result["current"] = list(current.prefixes) if current else []
+	return result
 
 
 @frappe.whitelist(methods=["POST"])
