@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import frappe
+from frappe.utils import escape_html
 from frappe.utils.background_jobs import get_redis_conn
 from rq import Queue
 from rq.job import Job
@@ -56,9 +57,15 @@ def list_failed_jobs() -> None:
 		for job_id in fail_registry.get_job_ids():
 			job = each_queue.fetch_job(job_id)
 			if job:
-				message += f"Queue={each_queue.name} : Job={job_id} : {job.description}<br>"
+				message += (
+					"Queue={} : Job={} : {}<br>".format(
+						escape_html(each_queue.name), escape_html(job_id), escape_html(job.description or "")
+					)
+				)
 			else:
-				message += f"Unable to retrieve details for Queue={each_queue.name} : Job={job_id}<br>"
+				message += (
+					f"Unable to retrieve details for Queue={escape_html(each_queue.name)} : Job={escape_html(job_id)}<br>"
+				)
 	frappe.msgprint(message)
 
 
@@ -72,10 +79,13 @@ def print_job_details(queue_name: str, job_id: str) -> None:
 
 	this_job = this_queue.fetch_job(job_id)
 	if not this_job:
-		frappe.msgprint(f"Unable to find RQ Job with identifier = '{job_id}' in queue named '{queue_name}'")
+		frappe.msgprint(
+			f"Unable to find RQ Job with identifier = '{escape_html(job_id)}' in queue named '{escape_html(queue_name)}'"
+		)
 	else:
 		rq_job_dict = rq_job_to_dict(this_job)
-		prettier_string = json.dumps(rq_job_dict, indent=4)
+		# Job descriptions, results and tracebacks can carry text from whoever caused the job: escape first.
+		prettier_string = escape_html(json.dumps(rq_job_dict, indent=4))
 		prettier_string = prettier_string.replace("\n", "<br>")
 		frappe.msgprint(prettier_string)
 
@@ -92,7 +102,7 @@ def remove_failed_jobs(date_from: str, date_to: str, wildcard_text: str | None =
 
 	jobs_deleted = 0
 	frappe.msgprint(
-		f"Searching for Failed Jobs from {date_from_parsed} to {date_to_parsed}, with a description containing '{wildcard_text}' ..."
+		f"Searching for Failed Jobs from {date_from_parsed} to {date_to_parsed}, with a description containing '{escape_html(wildcard_text or '')}' ..."
 	)
 	for each_queue in queues:
 		fail_registry = each_queue.failed_job_registry
@@ -101,7 +111,7 @@ def remove_failed_jobs(date_from: str, date_to: str, wildcard_text: str | None =
 		for job_id in failed_job_ids:
 			job = each_queue.fetch_job(job_id)
 			if not job:
-				frappe.msgprint(f"Unable to find details for Job with identifier = '{job_id}'")
+				frappe.msgprint(f"Unable to find details for Job with identifier = '{escape_html(job_id)}'")
 				continue
 			if (
 				job.last_heartbeat
