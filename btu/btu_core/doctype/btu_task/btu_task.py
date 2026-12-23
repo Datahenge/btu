@@ -80,7 +80,7 @@ class FunctionPathString:
 class BTUTask(Document):
 	"""A SQL record that contains a path to a class of type TaskWrapper."""
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def revert_to_draft(self) -> None:
 		"""Revert the BTU Task and child email recipients to draft status."""
 		# Reloads from the database first: the child rows named below must not come from the request.
@@ -248,7 +248,7 @@ class BTUTask(Document):
 				print(ex)
 		return result
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def btn_run_on_webserver(self) -> tuple[str, bool, str | None]:
 		"""Run this Task in the web server process: the 'Run on Web Server' button.
 
@@ -319,7 +319,7 @@ class BTUTask(Document):
 		self.reload()
 		return (self._callable_function().__name__, success, new_log_id)
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def btn_push_into_queue(self) -> None:
 		"""Enqueue the BTU Task for execution by an RQ worker."""
 		# DocType buttons call this via Frappe's run_doc_method, which passes None
