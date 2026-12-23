@@ -253,26 +253,43 @@ def enforce_function_string(function_string: str | None, policy: TaskPolicy | No
 
 
 def enforce_callable(function_string: str, function: Any, policy: TaskPolicy | None = None) -> None:
-	"""Raise TaskPolicyViolation unless ``function`` is defined in an allowed module.
+	"""Raise TaskPolicyViolation unless ``function`` itself is on the list.
 
 	This catches a path whose text passes but that resolves to something else, such as
-	``myapp.tasks.os.system``, which is ``os.system``. A callable that does not say where it is
-	defined is refused.
+	``myapp.tasks.os.system``, which is ``os.system``. The function is judged by its full name, module
+	and function together (``json.dumps``), so a list entry can name one exact function as well as a
+	whole module. A callable that does not say where it is defined is refused.
 	"""
 	policy = policy or current_policy()
 	if not policy.enforced:
 		return
-	defined_in = defining_module(function)
-	if defined_in is None:
+	full_name = defining_name(function)
+	if full_name is None:
 		raise TaskPolicyViolation(
 			_violation_message(function_string, policy, "BTU cannot tell which module defines it.")
 		)
-	if not policy.allows(defined_in):
+	if not policy.allows(full_name):
 		raise TaskPolicyViolation(
 			_violation_message(
-				function_string, policy, f"It resolves to a function defined in '{defined_in}'."
+				function_string, policy, f"It resolves to '{full_name}', which is not on the list."
 			)
 		)
+
+
+def defining_name(function: Any) -> str | None:
+	"""The full dotted name of ``function`` where it is defined, such as ``json.dumps``, or None.
+
+	This is the module plus the function's own name. It is what a list entry is compared with, so that
+	an entry can be as exact as one function. Something with no name of its own (a ``partial``) is
+	known only by its module.
+	"""
+	module = defining_module(function)
+	if module is None:
+		return None
+	qualified = getattr(function, "__qualname__", None)
+	if isinstance(qualified, str) and qualified:
+		return f"{module}.{qualified}"
+	return module
 
 
 def defining_module(function: Any) -> str | None:

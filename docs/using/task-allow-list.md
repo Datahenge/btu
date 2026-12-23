@@ -9,7 +9,9 @@ optional setting that changes this: once it is on, Tasks can call **only** the m
     - **It is an *allow*-list, not a block-list.** You list what is *permitted*. BTU does not keep a
       list of "dangerous" modules to reject, so new or unknown code is blocked until you add it.
     - **When it is on, BTU Tasks can call only** functions under `btu` (always allowed) and the
-      prefixes you list. This is checked when a Task is **saved**, and again **every time it runs**.
+      entries you list. This is checked when a Task is **saved**, and again **every time it runs**.
+    - **How safe it is depends on how exact your entries are.** An entry can name *one function*, or a
+      *whole module* that may grow later. [Be as exact as you can](#how-exact-should-an-entry-be).
     - **There are two places to set the list**: `site_config.json` (**no one can change it from the
       Desk**) and a table on BTU Configuration (**any System Manager can edit it**). If you use both,
       a function must pass **both**.
@@ -18,13 +20,28 @@ optional setting that changes this: once it is on, Tasks can call **only** the m
 
 ## How the list works
 
-The list holds **module prefixes**. A prefix matches that module and *everything below it*, on whole
-names:
+The list holds **entries**, which are dotted names. An entry matches that name and *everything below
+it*, on whole names:
 
-| Prefix | Allows | Does *not* allow |
-|--------|--------|------------------|
+| Entry | Allows | Does *not* allow |
+|-------|--------|------------------|
+| `myapp.reports.get_temperature` | exactly that one function | `myapp.reports.get_humidity`, `myapp.reports.get_temperature_all` |
 | `myapp.tasks` | `myapp.tasks.run`, `myapp.tasks.nightly.run` | `myapp.other.run`, `myapp.tasksx.run`, `myapp_evil.tasks.run` |
 | `myapp` | everything in `myapp` | `myapp_evil.run` |
+
+### How exact should an entry be?
+
+**As exact as you can.** The list is only as safe as its most generous entry.
+
+| Entry | What it allows | How safe |
+|-------|----------------|----------|
+| `myapp.reports.weather.get_new_york_temperature` | **Exactly one function.** | **Safest.** Today's code is all you allow. |
+| `myapp.reports.weather` | **Every function in that module**, including ones added later. | **Less safe.** Every function in it may be fine today. Tomorrow, one may not be. |
+| `myapp` | **Everything in the app**, now and in the future. | **Loosest.** |
+
+Allowing a module trusts everyone who will ever edit it. Allowing one function trusts only that
+function. **Suggest from existing Tasks** proposes package-level entries, because that is easy; to
+tighten the list, replace an entry with the full path of each function your Tasks call.
 
 BTU's own package, `btu`, is **always allowed**. A trailing `.` or `.*` on a prefix is ignored.
 
@@ -32,9 +49,10 @@ When a list is in force, BTU checks **twice**:
 
 1. **The text of the path**, before anything is imported. A path outside the list is refused, and its
    module is never loaded.
-2. **Where the function is really defined.** `myapp.tasks.os.system` starts with an allowed prefix,
-   but it resolves to `os.system`, which lives in `posix`. BTU refuses it. For the same reason,
-   allowing `os` alone does not allow `os.getcwd` (it is defined in `posix`); you would list both.
+2. **What the function really is.** `myapp.tasks.os.system` starts with an allowed prefix, but it
+   resolves to `os.system`, which is really `posix.system`. BTU refuses it. This check uses the
+   function's full name, so an entry for one exact function works, and for the same reason allowing
+   `os` alone does not allow `os.getcwd` (it is `posix.getcwd`); you would list both.
 
 The checks run when a Task is **saved**, when it is run from the **web server**, and every time a
 **worker** runs it. A Task saved *before* you turned the list on is still checked when it runs.
@@ -103,7 +121,8 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 4. Choose **Add to table**, review the rows, and **Save**.
 
 The suggestion starts from what your Tasks use today, so turning the list on does not stop them. It is
-a starting point, not a safety review: *every* package you allow can run code.
+a starting point, not a safety review: it proposes whole packages, and *every* package you allow can
+run code. [Tighten it](#how-exact-should-an-entry-be) by listing exact functions where you can.
 
 Other apps that create Tasks through BTU's API (for example one-shot Tasks) are held to the list too,
 so their packages need to be on it.
@@ -165,8 +184,10 @@ Scheduler** role and never runs your functions. See
 
 **Why an allow-list, and not a list of dangerous modules to block?**
 A block-list can never be complete. Any installed package, Frappe included, contains functions that
-delete data or run SQL, and a package added next year would not be on it. An allow-list fails safe:
-what you did not list does not run.
+delete data or run SQL, and a package added next year would not be on it. An allow-list fails
+*closed*: what you did not list does not run. How *safe* that is depends on how exact your entries are.
+A module entry also allows functions added to that module later, so
+[list exact functions where you can](#how-exact-should-an-entry-be).
 
 **Does turning it on stop my existing Tasks?**
 Only if they call something you did not list. Use **Suggest from existing Tasks** and **Preview** first.

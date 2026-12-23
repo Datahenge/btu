@@ -106,7 +106,7 @@ frappe.ui.form.on('BTU Configuration', {
 				title: __('Suggested site_config.json List'),
 				size: 'large',
 				fields: [
-					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in {0} on the server. Built from the function paths of your existing Tasks. Entries that give Tasks operating-system access (such as os or subprocess) start unticked. "btu" is always allowed and need not be listed.', ['<b><code>site_config.json</code></b>'])}</p>` +
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in {0} on the server. Built from the function paths of your existing Tasks. Entries that give Tasks operating-system access (such as os or subprocess) start unticked. A package covers every function in it, including ones added later: for the tightest list, use exact function paths. "btu" is always allowed and need not be listed.', ['<b><code>site_config.json</code></b>'])}</p>` +
 						(current.length ? `<p class="text-warning">${__('{0} already sets: {1}. Running the command replaces it.', ['<b><code>site_config.json</code></b>', `<code>${esc(current.join(', '))}</code>`])}</p>` : '')},
 					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
 					{fieldtype: 'HTML', fieldname: 'command'},
@@ -183,7 +183,7 @@ frappe.ui.form.on('BTU Configuration', {
 			const dialog = new frappe.ui.Dialog({
 				title: __('Suggested Allowed Prefixes'),
 				fields: [
-					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks. Entries that give Tasks operating-system access (such as os or subprocess) start unticked.')}</p>`},
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks. Entries that give Tasks operating-system access (such as os or subprocess) start unticked. A package covers every function in it, including ones added later: for the tightest list, edit a row to an exact function path.')}</p>`},
 					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
 					{fieldtype: 'Button', fieldname: 'preview_button', label: __('Preview: which Tasks would be blocked?'), click: () => {
 						frappe.xcall('btu.btu_core.task_policy.preview_task_prefixes', {prefixes: JSON.stringify(chosen(dialog))}).then((result) => {

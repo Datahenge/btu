@@ -490,6 +490,125 @@ class TestEnforceCallable(unittest.TestCase):
 				task_policy.enforce_callable("x.y", os.system)
 
 
+class TestDefiningName(unittest.TestCase):
+	"""A function is judged by its full name, module and function together."""
+
+	def test_functions_and_classes(self) -> None:
+		self.assertEqual(task_policy.defining_name(json.dumps), "json.dumps")
+		self.assertEqual(task_policy.defining_name(collections.Counter), "collections.Counter")
+		self.assertEqual(task_policy.defining_name(len), "builtins.len")
+
+	def test_a_builtin_reports_the_module_it_is_really_defined_in(self) -> None:
+		self.assertEqual(task_policy.defining_name(os.getcwd).split(".")[-1], "getcwd")
+		self.assertIn(task_policy.defining_name(os.getcwd).split(".")[0], ("posix", "nt"))
+
+	def test_a_class_method_includes_the_class(self) -> None:
+		self.assertEqual(
+			task_policy.defining_name(json.JSONEncoder.encode), "json.encoder.JSONEncoder.encode"
+		)
+
+	def test_a_method_of_a_compiled_class_reports_no_module_and_is_refused(self) -> None:
+		"""collections.OrderedDict.fromkeys is C code with no __module__, so BTU cannot place it."""
+		self.assertIsNone(task_policy.defining_name(collections.OrderedDict.fromkeys))
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_callable(
+				"x.y", collections.OrderedDict.fromkeys, TaskPolicy(("collections",), SOURCE_CONFIGURATION)
+			)
+
+	def test_something_with_no_name_of_its_own_is_known_only_by_its_module(self) -> None:
+		self.assertEqual(task_policy.defining_name(functools.partial(os.getcwd)), "functools")
+
+	def test_something_that_does_not_say_where_it_is_defined_has_no_name(self) -> None:
+		self.assertIsNone(task_policy.defining_name(object()))
+		self.assertIsNone(task_policy.defining_name(None))
+
+	def test_the_module_alone_is_still_available(self) -> None:
+		self.assertEqual(task_policy.defining_module(json.dumps), "json")
+
+
+class TestExactFunctionEntries(unittest.TestCase):
+	"""A list entry can name one exact function, which is the tightest list there is."""
+
+	ONE_FUNCTION = TaskPolicy(("json.dumps",), SOURCE_CONFIGURATION)
+
+	def _passes_both_checks(self, function_string: str, function, policy: TaskPolicy) -> bool:
+		try:
+			task_policy.enforce_function_string(function_string, policy)
+			task_policy.enforce_callable(function_string, function, policy)
+		except TaskPolicyViolation:
+			return False
+		return True
+
+	def test_an_exact_entry_allows_that_one_function(self) -> None:
+		self.assertTrue(self._passes_both_checks("json.dumps", json.dumps, self.ONE_FUNCTION))
+
+	def test_it_does_not_allow_a_neighbouring_function_in_the_same_module(self) -> None:
+		self.assertFalse(self._passes_both_checks("json.loads", json.loads, self.ONE_FUNCTION))
+		self.assertFalse(self._passes_both_checks("json.dump", json.dump, self.ONE_FUNCTION))
+
+	def test_it_does_not_allow_a_function_whose_name_merely_starts_the_same(self) -> None:
+		fake = SimpleNamespace(__module__="json", __qualname__="dumps_everything")
+		self.assertFalse(self._passes_both_checks("json.dumps_everything", fake, self.ONE_FUNCTION))
+
+	def test_a_module_entry_allows_every_function_in_it_which_is_the_looser_choice(self) -> None:
+		module = TaskPolicy(("json",), SOURCE_CONFIGURATION)
+		self.assertTrue(self._passes_both_checks("json.dumps", json.dumps, module))
+		self.assertTrue(self._passes_both_checks("json.loads", json.loads, module))
+
+	def test_an_exact_class_entry(self) -> None:
+		policy = TaskPolicy(("collections.Counter",), SOURCE_CONFIGURATION)
+		self.assertTrue(self._passes_both_checks("collections.Counter", collections.Counter, policy))
+		self.assertFalse(self._passes_both_checks("collections.OrderedDict", collections.OrderedDict, policy))
+
+	def test_an_exact_entry_is_not_fooled_by_an_alias(self) -> None:
+		"""'unittest.util.Counter' is exactly listed, but it is collections.Counter underneath."""
+		policy = TaskPolicy(("unittest.util.Counter",), SOURCE_CONFIGURATION)
+		util = importlib.import_module("unittest.util")
+		task_policy.enforce_function_string("unittest.util.Counter", policy)
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable("unittest.util.Counter", util.Counter, policy)
+		self.assertIn("collections.Counter", str(raised.exception))
+
+	def test_the_message_names_what_the_path_really_resolves_to(self) -> None:
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable("json.loads", json.loads, self.ONE_FUNCTION)
+		self.assertIn("resolves to 'json.loads'", str(raised.exception))
+
+	def test_an_exact_entry_in_the_table_narrows_a_module_in_site_config(self) -> None:
+		layered = TaskPolicy(("json",), SOURCE_SITE_CONFIG, additional_prefixes=("json.dumps",))
+		self.assertTrue(self._passes_both_checks("json.dumps", json.dumps, layered))
+		self.assertFalse(self._passes_both_checks("json.loads", json.loads, layered))
+
+	def test_saving_a_task_checks_the_exact_function(self) -> None:
+		for function_string, saves in (("json.dumps", True), ("json.loads", False)):
+			with self.subTest(function_string=function_string):
+				task = BTUTask.__new__(BTUTask)
+				task.function_string = function_string
+				task.queue_name = "default"
+				with (
+					mock.patch.object(task_policy, "current_policy", return_value=self.ONE_FUNCTION),
+					mock.patch.object(btu_task, "validate_rq_queue_name"),
+				):
+					if saves:
+						task.validate()
+					else:
+						with self.assertRaises(TaskPolicyViolation):
+							task.validate()
+
+	def test_a_function_path_is_a_valid_prefix_in_the_table_and_in_the_command(self) -> None:
+		self.assertEqual(
+			task_policy.normalize_prefix("myapp.tasks.mod.get_temperature"), "myapp.tasks.mod.get_temperature"
+		)
+		result = task_policy.site_config_command(["myapp.tasks.mod.get_temperature"], "s")
+		self.assertIn('["myapp.tasks.mod.get_temperature"]', result["command"])
+
+	def test_the_dry_run_preview_understands_exact_entries(self) -> None:
+		rows = [("T1", "platform.node"), ("T2", "platform.system")]
+		with mock.patch.object(task_policy, "site_config_policy", return_value=None):
+			blocked = task_policy.tasks_blocked_by(["platform.node"], rows)
+		self.assertEqual([each["task"] for each in blocked], ["T2"])
+
+
 class TestRiskyModules(unittest.TestCase):
 	def test_risky_paths_are_named(self) -> None:
 		for path, module in (
@@ -1556,6 +1675,22 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		for expression in ("esc(use.task)", "esc(use.function_string)", "esc(each.prefix)"):
 			self.assertIn(expression, body)
 		self.assertNotIn("${each.prefix}", body.replace("esc(each.prefix)", ""))
+
+	def test_both_dialogs_tell_the_reader_that_exact_function_paths_are_tighter(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertEqual(script.count("including ones added later"), 2)
+
+	def test_the_docs_explain_how_exact_an_entry_should_be(self) -> None:
+		page = REPOSITORY_ROOT / "docs/using/task-allow-list.md"
+		if not page.exists():
+			self.skipTest("docs are not shipped with an installed copy of the app")
+		text = page.read_text(encoding="utf-8")
+		self.assertIn("### How exact should an entry be?", text)
+		self.assertIn("Exactly one function", text)
+		self.assertIn("including ones added later", text)
+		self.assertNotIn("fails safe", text)  # it fails closed; how safe it is depends on the entries
 
 	def test_the_file_name_is_shown_as_a_file_in_the_site_config_dialog(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
