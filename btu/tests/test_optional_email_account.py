@@ -29,8 +29,8 @@ class TestOptionalEmailAccount(unittest.TestCase):
 		sendmail.assert_not_called()
 		logger.return_value.warning.assert_called_once()
 
-	def test_configuration_validate_neither_pops_up_nor_throws_without_an_email_account(self):
-		"""The missing-account warning is shown on the form (banner and beside the field), not on every save."""
+	def test_saving_with_no_email_account_that_was_never_set_says_nothing(self):
+		"""The missing-account warning is on the form (banner and beside the field); only *clearing* the account pops up."""
 		from btu.btu_core.doctype.btu_configuration.btu_configuration import BTUConfiguration
 
 		doc = BTUConfiguration.__new__(BTUConfiguration)
@@ -41,6 +41,10 @@ class TestOptionalEmailAccount(unittest.TestCase):
 			patch.object(frappe, "throw") as throw,
 			patch("btu.btu_core.doctype.btu_configuration.btu_configuration.validate_rq_queue_name"),
 			patch.object(BTUConfiguration, "_validate_allowed_task_prefixes"),  # covered in test_task_policy
+			patch("btu.btu_core.task_policy.site_config_policy", return_value=None),
+			patch(
+				"btu.btu_core.doctype.btu_configuration.btu_configuration._", side_effect=lambda text: text
+			),
 		):
 			doc.validate()
 		msgprint.assert_not_called()

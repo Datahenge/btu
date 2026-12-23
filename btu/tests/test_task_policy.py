@@ -1453,10 +1453,30 @@ class TestBTUTaskValidate(unittest.TestCase):
 		msgprint = self._validate(self._task("json.dumps"), UNRESTRICTED)
 		msgprint.assert_not_called()
 
-	def test_an_open_site_saves_a_risky_function_without_a_popup(self) -> None:
-		"""The Task form shows a banner for it (see onload); a popup on every save was just noise."""
+	def test_a_new_task_that_calls_a_risky_function_pops_up_about_it(self) -> None:
 		msgprint = self._validate(self._task("os.getcwd"), UNRESTRICTED)
-		msgprint.assert_not_called()
+		msgprint.assert_called_once()
+		self.assertIn("'os'", msgprint.call_args.args[0])
+		self.assertEqual(msgprint.call_args.kwargs["title"], "Risky Function")
+
+	def test_changing_a_tasks_function_to_a_risky_one_pops_up(self) -> None:
+		task = self._task("os.getcwd")
+		task._doc_before_save = frappe._dict(function_string="platform.node")
+		self._validate(task, UNRESTRICTED).assert_called_once()
+
+	def test_saving_other_fields_of_a_task_that_is_already_risky_says_nothing(self) -> None:
+		"""The Task form's banner keeps reminding; a pop-up on every save would only be noise."""
+		task = self._task("os.getcwd")
+		task._doc_before_save = frappe._dict(function_string="os.getcwd")
+		self._validate(task, UNRESTRICTED).assert_not_called()
+
+	def test_an_ordinary_function_says_nothing_even_when_it_is_new(self) -> None:
+		self._validate(self._task("json.dumps"), UNRESTRICTED).assert_not_called()
+
+	def test_a_risky_function_that_the_allow_list_allows_on_purpose_says_nothing(self) -> None:
+		task = self._task("os.getcwd")
+		task._doc_before_save = frappe._dict(function_string="platform.node")
+		self._validate(task, _policy("os", "posix")).assert_not_called()
 
 	def test_a_deliberately_allowed_risky_function_saves_without_a_warning(self) -> None:
 		"""os.getcwd reports itself as defined in 'posix', so the list needs both names."""
@@ -1616,22 +1636,34 @@ class TestTaskRunnerEnforcement(unittest.TestCase):
 class TestConfigurationValidate(unittest.TestCase):
 	"""Saving BTU Configuration: the table is tidied, bad rows are refused, risky and overridden rows get a warning."""
 
-	def _configuration(self, *prefixes) -> SimpleNamespace:
-		"""A stand-in for the Document: Document.set() on a table field needs a site's DocType metadata."""
+	def _configuration(
+		self, *prefixes, before_prefixes=None, email="Outgoing", before_email="Outgoing", saved_before=True
+	) -> SimpleNamespace:
+		"""A stand-in for the Document: Document.set() on a table field needs a site's DocType metadata.
+
+		``before_prefixes`` and ``before_email`` describe the copy in the database (what the save changes).
+		"""
 		rows = [
 			frappe._dict(idx=i + 1, prefix=prefix, notes=f"note {i}") for i, prefix in enumerate(prefixes)
 		]
 		fields = {task_policy.CONFIGURATION_TABLE_FIELD: rows}
-		stand_in = SimpleNamespace(
+		saved = frappe._dict(
+			default_email_account=before_email,
+			**{
+				task_policy.CONFIGURATION_TABLE_FIELD: [
+					frappe._dict(prefix=each)
+					for each in (prefixes if before_prefixes is None else before_prefixes)
+				]
+			},
+		)
+		return SimpleNamespace(
 			get=lambda fieldname, default=None: fields.get(fieldname, default),
 			set=lambda fieldname, value: fields.__setitem__(
 				fieldname, [frappe._dict(each) for each in value]
 			),
+			default_email_account=email,
+			get_doc_before_save=lambda: saved if saved_before else None,
 		)
-		stand_in._warn_about_rows_that_cannot_do_anything = lambda prefixes: (
-			BTUConfiguration._warn_about_rows_that_cannot_do_anything(stand_in, prefixes)
-		)
-		return stand_in
 
 	def _validate(self, document, site_config: dict | None = None):
 		with (
@@ -1641,6 +1673,7 @@ class TestConfigurationValidate(unittest.TestCase):
 			mock.patch.object(frappe, "msgprint") as msgprint,
 		):
 			BTUConfiguration._validate_allowed_task_prefixes(document)
+			BTUConfiguration._announce_what_this_save_changed(document)
 		return throw, msgprint
 
 	def _prefixes(self, document) -> list[str]:
@@ -1686,16 +1719,85 @@ class TestConfigurationValidate(unittest.TestCase):
 		throw.assert_not_called()
 		msgprint.assert_not_called()
 
-	def test_a_risky_prefix_is_kept_and_never_announced_with_a_popup(self) -> None:
-		document = self._configuration("myapp", "os", "subprocess")
+	def test_adding_a_risky_prefix_pops_up_about_that_prefix(self) -> None:
+		document = self._configuration("myapp", "os", before_prefixes=["myapp"])
 		_, msgprint = self._validate(document)
-		self.assertEqual(self._prefixes(document), ["myapp", "os", "subprocess"])
-		msgprint.assert_not_called()  # the form shows it as a warning instead
+		self.assertEqual(self._prefixes(document), ["myapp", "os"])
+		msgprint.assert_called_once()
+		self.assertIn("'os' is now on the allow-list", msgprint.call_args.args[0])
+		self.assertIn("Keep it only if you intend that", msgprint.call_args.args[0])
+		self.assertEqual(msgprint.call_args.kwargs["title"], "Risky Prefix")
 
-	def test_a_row_outside_the_site_config_list_is_kept_and_never_announced_with_a_popup(self) -> None:
-		document = self._configuration("os")
+	def test_adding_several_risky_prefixes_pops_up_once_naming_them_all(self) -> None:
+		document = self._configuration("os", "subprocess", "myapp", before_prefixes=["myapp"])
+		_, msgprint = self._validate(document)
+		msgprint.assert_called_once()
+		text = msgprint.call_args.args[0]
+		self.assertIn("'os', 'subprocess' are now on the allow-list", text)
+		self.assertIn("Keep them only if", text)
+		self.assertNotIn("myapp", text)
+
+	def test_a_risky_prefix_that_was_already_there_is_not_announced_again(self) -> None:
+		"""An unrelated save (a note, another row) must not repeat the warning; the form shows it instead."""
+		document = self._configuration("os", "myapp", before_prefixes=["os"])
+		_, msgprint = self._validate(document)
+		msgprint.assert_not_called()
+
+	def test_adding_an_ordinary_prefix_says_nothing(self) -> None:
+		document = self._configuration("myapp", "platform", before_prefixes=["myapp"])
+		_, msgprint = self._validate(document)
+		msgprint.assert_not_called()
+
+	def test_removing_a_risky_prefix_says_nothing(self) -> None:
+		document = self._configuration("myapp", before_prefixes=["myapp", "os"])
+		_, msgprint = self._validate(document)
+		msgprint.assert_not_called()
+
+	def test_the_first_ever_save_counts_every_row_as_added(self) -> None:
+		document = self._configuration("os", saved_before=False)
+		_, msgprint = self._validate(document)
+		msgprint.assert_called_once()
+
+	def test_adding_a_row_outside_the_site_config_list_pops_up_about_that_row(self) -> None:
+		document = self._configuration("locked", "zzz", before_prefixes=["locked"])
 		_, msgprint = self._validate(document, {task_policy.SITE_CONFIG_KEY: ["locked"]})
-		self.assertEqual(self._prefixes(document), ["os"])
+		self.assertEqual(self._prefixes(document), ["locked", "zzz"])
+		msgprint.assert_called_once()
+		self.assertIn("'zzz' is not covered", msgprint.call_args.args[0])
+		self.assertIn("never lift one", msgprint.call_args.args[0])
+
+	def test_a_row_outside_the_site_config_list_that_was_already_there_is_not_announced_again(self) -> None:
+		document = self._configuration("zzz", before_prefixes=["zzz"])
+		_, msgprint = self._validate(document, {task_policy.SITE_CONFIG_KEY: ["locked"]})
+		msgprint.assert_not_called()
+
+	def test_a_row_inside_the_site_config_list_says_nothing(self) -> None:
+		for row in ("locked", "locked.tasks", "locked.tasks.nightly"):
+			with self.subTest(row=row):
+				document = self._configuration(row, before_prefixes=[])
+				_, msgprint = self._validate(document, {task_policy.SITE_CONFIG_KEY: ["locked"]})
+				msgprint.assert_not_called()
+
+	def test_clearing_the_default_email_account_pops_up(self) -> None:
+		document = self._configuration(email=None, before_email="Outgoing")
+		_, msgprint = self._validate(document)
+		msgprint.assert_called_once()
+		self.assertIn("You cleared the Default Email Account", msgprint.call_args.args[0])
+		self.assertEqual(msgprint.call_args.kwargs["title"], "Email Not Configured")
+
+	def test_saving_with_no_email_account_that_was_already_empty_says_nothing(self) -> None:
+		document = self._configuration(email=None, before_email=None)
+		_, msgprint = self._validate(document)
+		msgprint.assert_not_called()
+
+	def test_choosing_or_changing_the_email_account_says_nothing(self) -> None:
+		for email, before in (("Outgoing", None), ("Other", "Outgoing")):
+			with self.subTest(email=email, before=before):
+				_, msgprint = self._validate(self._configuration(email=email, before_email=before))
+				msgprint.assert_not_called()
+
+	def test_the_first_ever_save_with_no_email_account_says_nothing(self) -> None:
+		_, msgprint = self._validate(self._configuration(email=None, saved_before=False))
 		msgprint.assert_not_called()
 
 	def test_a_row_the_site_config_list_covers_is_not_warned_about(self) -> None:
@@ -1744,23 +1846,6 @@ class TestConfigurationValidate(unittest.TestCase):
 		status = self._onload(None)
 		self.assertEqual([each["code"] for each in status["warnings"]], ["open", "no_email_account"])
 		self.assertEqual(status["warning_count"], 2)
-
-	def test_saving_never_pops_up_a_message(self) -> None:
-		"""A pop-up on every save is spam; what needs saying is shown as a warning on the form."""
-		for function in (
-			BTUConfiguration.validate,
-			BTUConfiguration._validate_allowed_task_prefixes,
-			BTUTask.validate,
-			BTUTask._check_function_against_policy,
-		):
-			with self.subTest(function=function.__qualname__):
-				tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
-				calls = [
-					node
-					for node in ast.walk(tree)
-					if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "msgprint"
-				]
-				self.assertEqual(calls, [], "a call to msgprint (comments do not count)")
 
 
 class TestSchemaIsWiredUp(unittest.TestCase):

@@ -174,9 +174,17 @@ the current configuration and change when it does.
 | *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |
 | **Table rows not covered by `site_config.json`** | A row sits outside the `site_config.json` list. | Remove the row. Nothing under it can run. |
 
-Nothing here pops up when you save. A warning is shown on the form, where it stays until the cause is
-fixed, so it does not interrupt every save. On an unrestricted site the Task form also shows a banner
-for a Task that calls one of those risky modules. Nothing is blocked unless a list is on.
+A warning stays on the form until its cause is fixed. A **pop-up** appears only when *the save itself*
+is what causes it, so an unrelated save is never interrupted:
+
+- Adding `os` (or another risky module) to the table pops up once, naming it. Saving again with `os`
+  already there does not.
+- Adding a table row that `site_config.json` does not cover pops up about that row.
+- Saving a Task whose function is new or changed to a risky one pops up. Saving other fields of that
+  Task does not; its banner keeps reminding you.
+- Clearing the **Default Email Account** pops up. Saving with it already empty does not.
+
+Nothing is blocked unless a list is on.
 
 ## Run Scheduled Tasks as a dedicated user
 

@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **BTU Configuration no longer pops up a message on every save.** The "No Default Email Account is set" message, and the new allow-list messages about a risky prefix or a row outside `site_config.json`, are now warnings on the form instead: at the top, with the other warnings, and beside the field they are about. Saving a BTU Task that calls a risky function no longer pops up either; the Task form's banner says it. The banners on both forms can no longer be dismissed, since they come back on the next page load.
+- **BTU Configuration and the Task form no longer pop up the same message on every save.** A pop-up now appears only when the save itself causes it: clearing the Default Email Account, adding a risky prefix or a row outside the `site_config.json` list to the table, or giving a Task a risky function. Whatever is wrong with the configuration as a whole is a warning on the form instead: at the top with the other warnings, and beside the field it is about. The banners on both forms can no longer be dismissed, since they come back on the next page load.
 
 ### Security
 

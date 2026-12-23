@@ -34,9 +34,62 @@ class BTUConfiguration(Document):
 		self.set_onload("btu_task_policy", status)
 
 	def validate(self) -> None:
-		"""Check the queue name and tidy the allow-list table. Never pops up a message: warnings are shown on the form."""
+		"""Check the queue name, tidy the allow-list table, and say what *this* save has just changed.
+
+		A pop-up is for the change being saved: clearing the Default Email Account, or adding a risky
+		prefix. Whatever is wrong with the configuration as a whole is a warning on the form instead, so
+		an unrelated save is not interrupted by it.
+		"""
 		validate_rq_queue_name(self.queue_name)
 		self._validate_allowed_task_prefixes()
+		self._announce_what_this_save_changed()
+
+	def _announce_what_this_save_changed(self) -> None:
+		"""Pop up only about the data this save adds or clears, never about what was already there."""
+		before = self.get_doc_before_save()
+		if before is not None and before.get("default_email_account") and not self.default_email_account:
+			frappe.msgprint(
+				_("You cleared the Default Email Account, so BTU will not send its notification emails."),
+				title=_("Email Not Configured"),
+				indicator="orange",
+			)
+
+		previous = {
+			task_policy.normalize_prefix(row.get("prefix"))
+			for row in (before.get(task_policy.CONFIGURATION_TABLE_FIELD) if before is not None else None)
+			or []
+		}
+		added = [
+			row.prefix
+			for row in self.get(task_policy.CONFIGURATION_TABLE_FIELD) or []
+			if row.prefix not in previous
+		]
+		risky = [each for each in added if task_policy.risky_module_for(each)]
+		if risky:
+			listed = ", ".join(f"'{each}'" for each in risky)
+			frappe.msgprint(
+				_(
+					"{0} {1} now on the allow-list. Tasks may then run operating-system, file and import "
+					"functions such as os.system. Keep {2} only if you intend that."
+				).format(
+					listed,
+					_("is") if len(risky) == 1 else _("are"),
+					_("it") if len(risky) == 1 else _("them"),
+				),
+				title=_("Risky Prefix"),
+				indicator="orange",
+			)
+		site_config = task_policy.site_config_policy()
+		if site_config is not None:
+			for prefix in task_policy.prefixes_outside(added, site_config.prefixes):
+				frappe.msgprint(
+					_(
+						"'{0}' is not covered by {1} in site_config.json, so no Task function under it can run. "
+						"This table can only add restrictions to that list, never lift one."
+					).format(prefix, task_policy.SITE_CONFIG_KEY),
+					title=_("Row Outside site_config.json"),
+					indicator="orange",
+				)
 
 	def _validate_allowed_task_prefixes(self) -> None:
 		"""Tidy the allow-list table, refuse rows that are not module paths, and warn about risky ones."""

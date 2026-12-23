@@ -128,13 +128,24 @@ class BTUTask(Document):
 		# frappe.msgprint("\u2713 Task module and function exist and are valid.")
 
 	def _check_function_against_policy(self, policy: "task_policy.TaskPolicy") -> None:
-		"""Refuse a function defined outside the allow-list.
+		"""Refuse a function defined outside the allow-list, and pop up when this save makes a Task risky.
 
-		A risky function is not announced here with a pop-up on every save: the Task form shows a banner
-		for it (see ``onload``).
+		The pop-up is for the change being saved: a new Task, or a changed function. Saving other fields
+		of a Task that already calls a risky function says nothing; the Task form's banner (see
+		``onload``) is what keeps reminding.
 		"""
 		function = getattr(self._imported_module(), self._function_name(), None)
 		task_policy.enforce_callable(self.function_string, function, policy)
+		risky = task_policy.risky_module_for(self.function_string, function)
+		if risky and not policy.enforced and self.has_value_changed("function_string"):
+			frappe.msgprint(
+				_(
+					"This Task calls a function from '{0}', which can run commands or change files on the server. "
+					"You can restrict which functions Tasks may call (BTU Configuration, Security tab)."
+				).format(risky),
+				title=_("Risky Function"),
+				indicator="orange",
+			)
 
 	def before_save(self) -> None:
 		"""Normalize curly quote characters in the arguments field."""
