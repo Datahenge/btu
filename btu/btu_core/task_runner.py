@@ -23,6 +23,7 @@ import redis
 from rq.job import Job
 
 from btu import Result, get_system_datetime_now
+from btu.btu_core import task_policy
 from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
 from btu.temporal import site_now_naive
 
@@ -268,10 +269,15 @@ class TaskRunner:
 		stdout_buffer_for_log: str | None = None
 
 		try:
+			policy = task_policy.current_policy()
+			# The allow-list is checked here too, not only when the Task is saved: a Task stored before the
+			# list existed, or written straight to the database, still has to pass.
+			task_policy.enforce_function_string(self.btu_task.function_string, policy)
 			module_object = importlib.import_module(
 				self.module_path()
 			)  # Need to import the function's module into scope.
 			function_to_call = getattr(module_object, self.function_name())
+			task_policy.enforce_callable(self.btu_task.function_string, function_to_call, policy)
 			logger.info("Calling function '%s' in module '%s'.", self.function_name(), self.module_path())
 			logger.debug("Keyword arguments: %s", self.kwarg_dict)
 

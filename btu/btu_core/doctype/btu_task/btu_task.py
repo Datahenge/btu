@@ -21,6 +21,7 @@ from frappe.model.document import Document
 
 # BTU
 from btu import Result, dict_to_dateless_dict, get_system_datetime_now
+from btu.btu_core import task_policy
 from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
 from btu.btu_core.form_options import validate_rq_queue_name
 from btu.btu_core.permissions import authorize_doc_method
@@ -99,18 +100,25 @@ class BTUTask(Document):
 
 	def _callable_function(self) -> Callable[..., Any]:
 		"""Return the callable function associated with this BTU Task."""
+		policy = task_policy.current_policy()
+		task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
 		result = getattr(self._imported_module(), self._function_name())
 		if not callable(result):
 			raise RuntimeError(f"The function string '{self.function_string}' is not a callable function.")
+		task_policy.enforce_callable(self.function_string, result, policy)
 		return result
 
 	def onload(self) -> None:
-		"""Tell the form about an In-Progress run, since it blocks new runs of this Task."""
+		"""Tell the form about an In-Progress run, and about the function path's standing under the allow-list."""
 		self.set_onload("btu_active_run", active_run_info(self.name, self.max_task_duration))
+		self.set_onload("btu_task_policy_notice", task_policy.describe_function_string(self.function_string))
 
 	def validate(self, debug: bool = False) -> None:
-		"""Validate that the configured Python function exists."""
+		"""Validate that the configured Python function exists, and that the site's allow-list permits it."""
+		policy = task_policy.current_policy()
+		task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
 		FunctionPathString(self.function_string, debug).validate()
+		self._check_function_against_policy(policy)
 		validate_rq_queue_name(self.queue_name)
 
 		# TODO: Ensure function is an instance of btu.TaskWrapper()
@@ -118,6 +126,21 @@ class BTUTask(Document):
 		# if not isinstance(callable_function, TaskWrapper):
 		# 	raise Exception(f"Function '{self. _function_name()}' is not an instance of btu.task_runner.TaskWrapper()")
 		# frappe.msgprint("\u2713 Task module and function exist and are valid.")
+
+	def _check_function_against_policy(self, policy: "task_policy.TaskPolicy") -> None:
+		"""Refuse a function defined outside the allow-list; warn about a risky one when there is no list."""
+		function = getattr(self._imported_module(), self._function_name(), None)
+		task_policy.enforce_callable(self.function_string, function, policy)
+		risky = task_policy.risky_module_for(self.function_string, function)
+		if risky and not policy.enforced:
+			frappe.msgprint(
+				_(
+					"This Task calls a function from '{0}', which can run commands or change files on the server. "
+					"Consider restricting which functions Tasks may call (BTU Configuration, Security tab)."
+				).format(risky),
+				title=_("Risky Function"),
+				indicator="orange",
+			)
 
 	def before_save(self) -> None:
 		"""Normalize curly quote characters in the arguments field."""

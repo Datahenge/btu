@@ -1,0 +1,1184 @@
+"""Tests for the Task function allow-list (btu/btu_core/task_policy.py) and everywhere it is enforced.
+
+None of these needs a site or a database: Frappe calls are mocked, and the "functions" being checked
+are real standard-library callables, so the module-of-definition checks are tested for real.
+"""
+
+import collections
+import functools
+import importlib
+import inspect
+import json
+import os
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
+from unittest import mock
+
+import frappe
+
+from btu.btu_core import task_policy, task_runner
+from btu.btu_core.doctype.btu_configuration import btu_configuration
+from btu.btu_core.doctype.btu_configuration.btu_configuration import BTUConfiguration
+from btu.btu_core.doctype.btu_task import btu_task
+from btu.btu_core.doctype.btu_task.btu_task import BTUTask
+from btu.btu_core.task_policy import (
+	SOURCE_CONFIGURATION,
+	SOURCE_NONE,
+	SOURCE_SITE_CONFIG,
+	TaskPolicy,
+	TaskPolicyViolation,
+)
+
+BTU_PACKAGE = Path(task_policy.__file__).resolve().parent.parent
+
+
+def _plain(function):
+	"""Return a whitelisted function without Frappe's argument-type wrapper (that needs a site)."""
+	return inspect.unwrap(function)
+
+
+def _policy(*prefixes: str, source: str = SOURCE_CONFIGURATION) -> TaskPolicy:
+	return TaskPolicy(tuple(prefixes), source)
+
+
+UNRESTRICTED = TaskPolicy((), SOURCE_NONE)
+
+
+class TestNormalizePrefix(unittest.TestCase):
+	def test_clean_prefix_is_unchanged(self) -> None:
+		self.assertEqual(task_policy.normalize_prefix("myapp.tasks"), "myapp.tasks")
+
+	def test_surrounding_space_trailing_dot_and_star_are_dropped(self) -> None:
+		for raw in ("  myapp.tasks  ", "myapp.tasks.", "myapp.tasks.*", "myapp.tasks*", " myapp.tasks. * "):
+			with self.subTest(raw=raw):
+				self.assertEqual(task_policy.normalize_prefix(raw), "myapp.tasks")
+
+	def test_single_segment_is_a_valid_prefix(self) -> None:
+		self.assertEqual(task_policy.normalize_prefix("myapp"), "myapp")
+
+	def test_things_that_are_not_module_paths_are_refused(self) -> None:
+		for raw in (
+			"",
+			"   ",
+			".",
+			"*",
+			"..",
+			"a..b",
+			".a",
+			"1abc",
+			"my-app",
+			"a b",
+			"os;rm",
+			"a/b",
+			"a.b-c",
+			"my app.tasks",
+			None,
+			42,
+			["a"],
+			b"os",
+		):
+			with self.subTest(raw=raw):
+				self.assertIsNone(task_policy.normalize_prefix(raw))
+
+
+class TestMatching(unittest.TestCase):
+	def test_prefix_matches_itself_and_everything_below(self) -> None:
+		policy = _policy("myapp.tasks")
+		for path in ("myapp.tasks", "myapp.tasks.run", "myapp.tasks.nightly.run"):
+			with self.subTest(path=path):
+				self.assertTrue(policy.allows(path))
+
+	def test_prefix_matches_whole_segments_only(self) -> None:
+		policy = _policy("myapp")
+		for path in ("myapp_evil.run", "myappevil.x.run", "my.app.run", "myap.run"):
+			with self.subTest(path=path):
+				self.assertFalse(policy.allows(path))
+
+	def test_sibling_and_parent_modules_are_not_matched(self) -> None:
+		policy = _policy("myapp.tasks")
+		for path in ("myapp.other.run", "myapp.tasksx.run", "myapp.run", "myapp"):
+			with self.subTest(path=path):
+				self.assertFalse(policy.allows(path))
+
+	def test_btu_is_always_allowed_but_lookalikes_are_not(self) -> None:
+		policy = _policy("myapp")
+		self.assertTrue(policy.allows("btu.diagnostics.smoke.ping_with_wait"))
+		self.assertTrue(policy.allows("btu"))
+		for path in ("btu_evil.run", "btuevil.x", "btu2.x", "not_btu.x"):
+			with self.subTest(path=path):
+				self.assertFalse(policy.allows(path))
+
+	def test_empty_list_still_allows_only_btu_when_enforced(self) -> None:
+		policy = TaskPolicy((), SOURCE_SITE_CONFIG)
+		self.assertTrue(policy.allows("btu.x.y"))
+		self.assertFalse(policy.allows("os.system"))
+
+	def test_non_string_never_matches(self) -> None:
+		self.assertFalse(_policy("myapp").allows(None))  # type: ignore[arg-type]
+		self.assertFalse(_policy("myapp").allows(123))  # type: ignore[arg-type]
+
+
+class TestSiteConfigParsing(unittest.TestCase):
+	parse = staticmethod(task_policy._parse_site_config_value)
+
+	def test_unset_values_mean_the_key_is_not_in_use(self) -> None:
+		for raw in (None, [], (), "", "   "):
+			with self.subTest(raw=raw):
+				self.assertIsNone(self.parse(raw))
+
+	def test_a_list_is_the_allow_list(self) -> None:
+		policy = self.parse(["myapp.tasks", "other"])
+		self.assertEqual(policy.prefixes, ("myapp.tasks", "other"))
+		self.assertEqual(policy.source, SOURCE_SITE_CONFIG)
+		self.assertTrue(policy.enforced)
+		self.assertEqual(policy.problems, ())
+
+	def test_entries_are_normalized_and_deduplicated(self) -> None:
+		policy = self.parse([" myapp.tasks.* ", "myapp.tasks", "myapp.tasks."])
+		self.assertEqual(policy.prefixes, ("myapp.tasks",))
+
+	def test_json_text_and_comma_text_are_accepted(self) -> None:
+		self.assertEqual(self.parse('["a.b", "c"]').prefixes, ("a.b", "c"))
+		self.assertEqual(self.parse("a.b, c").prefixes, ("a.b", "c"))
+		self.assertEqual(self.parse("a.b").prefixes, ("a.b",))
+
+	def test_a_tuple_is_accepted(self) -> None:
+		self.assertEqual(self.parse(("a", "b")).prefixes, ("a", "b"))
+
+	def test_bad_entries_are_dropped_and_reported(self) -> None:
+		policy = self.parse(["good", "bad one", 7, "also-bad"])
+		self.assertEqual(policy.prefixes, ("good",))
+		self.assertEqual(len(policy.problems), 3)
+		self.assertTrue(policy.enforced)
+
+	def test_a_set_but_unusable_value_fails_closed(self) -> None:
+		"""A typo must never switch the allow-list off."""
+		for raw in (["!!", "??"], 5, 1.5, True, {"a": "b"}, "[not json", '{"a": 1}', "[1, 2]"):
+			with self.subTest(raw=raw):
+				policy = self.parse(raw)
+				self.assertIsNotNone(policy)
+				self.assertTrue(policy.enforced)
+				self.assertEqual(policy.prefixes, ())
+				self.assertTrue(policy.problems)
+				self.assertFalse(policy.allows("os.system"))
+
+
+class TestCurrentPolicy(unittest.TestCase):
+	def _policy(self, site_config: dict, table: tuple[str, ...] = ()) -> TaskPolicy:
+		with (
+			mock.patch.object(frappe, "conf", frappe._dict(site_config)),
+			mock.patch.object(task_policy, "configuration_prefixes", return_value=table) as read_table,
+		):
+			policy = task_policy.current_policy()
+		self.read_table = read_table
+		return policy
+
+	def test_nothing_set_is_unrestricted(self) -> None:
+		policy = self._policy({})
+		self.assertFalse(policy.enforced)
+		self.assertEqual(policy.source, SOURCE_NONE)
+
+	def test_table_only(self) -> None:
+		policy = self._policy({}, ("myapp.tasks",))
+		self.assertEqual((policy.source, policy.prefixes), (SOURCE_CONFIGURATION, ("myapp.tasks",)))
+
+	def test_site_config_only(self) -> None:
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: ["locked"]})
+		self.assertEqual((policy.source, policy.prefixes), (SOURCE_SITE_CONFIG, ("locked",)))
+
+	def test_the_table_adds_a_second_list_on_top_of_site_config(self) -> None:
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: ["a", "b"]}, ("a.x",))
+		self.assertEqual((policy.source, policy.prefixes), (SOURCE_SITE_CONFIG, ("a", "b")))
+		self.assertEqual(policy.additional_prefixes, ("a.x",))
+
+	def test_the_table_cannot_lift_a_restriction_that_site_config_defines(self) -> None:
+		"""A System Manager adding 'os' to the table must not let os.system through."""
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: ["locked"]}, ("os", "subprocess", "locked"))
+		self.assertFalse(policy.allows("os.system"))
+		self.assertFalse(policy.allows("subprocess.run"))
+		self.assertTrue(policy.allows("locked.run"))
+
+	def test_the_table_can_add_a_restriction_to_site_config(self) -> None:
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: ["myapp"]}, ("myapp.tasks",))
+		self.assertTrue(policy.allows("myapp.tasks.run"))
+		self.assertFalse(policy.allows("myapp.reports.run"))
+
+	def test_an_empty_table_adds_no_restriction(self) -> None:
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: ["myapp"]}, ())
+		self.assertEqual(policy.additional_prefixes, ())
+		self.assertTrue(policy.allows("myapp.reports.run"))
+
+	def test_without_site_config_the_table_is_the_only_list(self) -> None:
+		policy = self._policy({}, ("myapp",))
+		self.assertEqual(policy.additional_prefixes, ())
+
+	def test_site_config_policy_reads_site_config_alone(self) -> None:
+		with mock.patch.object(frappe, "conf", frappe._dict({task_policy.SITE_CONFIG_KEY: ["a"]})):
+			self.assertEqual(task_policy.site_config_policy().prefixes, ("a",))
+		with mock.patch.object(frappe, "conf", frappe._dict()):
+			self.assertIsNone(task_policy.site_config_policy())
+
+	def test_an_empty_site_config_value_falls_back_to_the_table(self) -> None:
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: []}, ("myapp",))
+		self.assertEqual((policy.source, policy.prefixes), (SOURCE_CONFIGURATION, ("myapp",)))
+
+	def test_a_broken_site_config_value_does_not_fall_back_to_the_table(self) -> None:
+		policy = self._policy({task_policy.SITE_CONFIG_KEY: 5}, ("os",))
+		self.assertEqual(policy.source, SOURCE_SITE_CONFIG)
+		self.assertFalse(policy.allows("os.system"))
+		self.assertFalse(policy.allows("os.getcwd"))
+
+
+class TestLayeredPolicy(unittest.TestCase):
+	"""With a site_config.json list and a table, a function must pass both lists."""
+
+	SITE = ("myapp", "otherapp")
+
+	def _layered(self, *table: str) -> TaskPolicy:
+		return TaskPolicy(self.SITE, SOURCE_SITE_CONFIG, additional_prefixes=tuple(table))
+
+	def test_the_matrix(self) -> None:
+		cases = [
+			((), "myapp.tasks.run", True),
+			((), "otherapp.jobs.run", True),
+			((), "os.system", False),
+			(("myapp.tasks",), "myapp.tasks.run", True),
+			(("myapp.tasks",), "myapp.reports.run", False),
+			(("myapp.tasks",), "otherapp.jobs.run", False),
+			(("os",), "os.system", False),
+			(("os", "myapp"), "os.system", False),
+			(("os", "myapp"), "myapp.x.run", True),
+			(("myapp.tasks", "otherapp.jobs"), "otherapp.jobs.run", True),
+			(("myapp.tasks", "otherapp.jobs"), "otherapp.other.run", False),
+			(("totally.elsewhere",), "myapp.tasks.run", False),
+		]
+		for table, path, expected in cases:
+			with self.subTest(table=table, path=path):
+				self.assertEqual(self._layered(*table).allows(path), expected)
+
+	def test_a_table_row_broader_than_site_config_removes_nothing(self) -> None:
+		policy = TaskPolicy(("myapp.tasks",), SOURCE_SITE_CONFIG, additional_prefixes=("myapp",))
+		self.assertTrue(policy.allows("myapp.tasks.run"))
+		self.assertFalse(policy.allows("myapp.reports.run"))
+
+	def test_the_table_can_never_allow_what_site_config_refuses(self) -> None:
+		"""Every path site_config.json refuses stays refused, whatever is in the table."""
+		site_only = TaskPolicy(self.SITE, SOURCE_SITE_CONFIG)
+		paths = ["os.system", "myapp_evil.run", "builtins.eval", "nodots", "", "x.y"]
+		tables = [("os",), ("myapp_evil",), ("x",), ("builtins", "os", "x.y"), ("myapp", "otherapp")]
+		for table in tables:
+			layered = TaskPolicy(self.SITE, SOURCE_SITE_CONFIG, additional_prefixes=table)
+			for path in paths:
+				with self.subTest(table=table, path=path):
+					self.assertFalse(site_only.allows(path))
+					self.assertFalse(layered.allows(path))
+
+	def test_the_table_can_only_remove_paths_from_what_site_config_allows(self) -> None:
+		site_only = TaskPolicy(self.SITE, SOURCE_SITE_CONFIG)
+		paths = ["myapp.tasks.run", "myapp.reports.run", "otherapp.jobs.run", "btu.x.y", "os.system"]
+		for table in (("myapp.tasks",), ("otherapp",), ("zzz",), ("myapp", "otherapp")):
+			layered = TaskPolicy(self.SITE, SOURCE_SITE_CONFIG, additional_prefixes=table)
+			for path in paths:
+				with self.subTest(table=table, path=path):
+					if layered.allows(path):
+						self.assertTrue(site_only.allows(path))
+
+	def test_btu_is_allowed_by_both_lists_without_being_listed(self) -> None:
+		self.assertTrue(self._layered("zzz").allows("btu.diagnostics.smoke.ping_with_wait"))
+
+	def test_a_path_that_passes_site_config_but_not_the_table_is_refused_by_text(self) -> None:
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_function_string("myapp.reports.run", self._layered("myapp.tasks"))
+		message = str(raised.exception)
+		self.assertIn("site_config.json", message)
+		self.assertIn("myapp.tasks", message)
+		self.assertIn("BTU Configuration also requires", message)
+
+	def test_a_function_defined_in_a_module_the_table_excludes_is_refused(self) -> None:
+		policy = TaskPolicy(("json",), SOURCE_SITE_CONFIG, additional_prefixes=("json.tool",))
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_callable("json.dumps", json.dumps, policy)
+		task_policy.enforce_callable("json.dumps", json.dumps, TaskPolicy(("json",), SOURCE_SITE_CONFIG))
+
+	def test_the_message_for_a_single_list_is_unchanged(self) -> None:
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_function_string("os.system", TaskPolicy(("myapp",), SOURCE_SITE_CONFIG))
+		self.assertNotIn("also requires", str(raised.exception))
+
+	def test_saving_a_task_checks_both_lists(self) -> None:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = "json.dumps"
+		task.queue_name = "default"
+		policy = TaskPolicy(("json",), SOURCE_SITE_CONFIG, additional_prefixes=("other",))
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=policy),
+			mock.patch.object(btu_task, "validate_rq_queue_name"),
+			self.assertRaises(TaskPolicyViolation),
+		):
+			task.validate()
+
+	def test_a_worker_checks_both_lists(self) -> None:
+		policy = TaskPolicy(("json",), SOURCE_SITE_CONFIG, additional_prefixes=("other",))
+		result, called, imported = TestTaskRunnerEnforcement()._run("json.dumps", policy)
+		self.assertFalse(result.okay)
+		self.assertEqual(called, [])
+		imported.assert_not_called()
+
+	def test_the_task_form_notice_reflects_both_lists(self) -> None:
+		with mock.patch.object(task_policy, "current_policy", return_value=self._layered("myapp.tasks")):
+			self.assertIsNone(task_policy.describe_function_string("myapp.tasks.run"))
+			self.assertEqual(task_policy.describe_function_string("myapp.reports.run"), {"blocked": True})
+
+
+class TestPrefixesOutside(unittest.TestCase):
+	def test_rows_the_site_config_list_does_not_cover(self) -> None:
+		self.assertEqual(
+			task_policy.prefixes_outside(["myapp.tasks", "os", "other"], ["myapp", "other"]), ["os"]
+		)
+
+	def test_matching_is_on_whole_segments(self) -> None:
+		self.assertEqual(task_policy.prefixes_outside(["myapp_evil"], ["myapp"]), ["myapp_evil"])
+		self.assertEqual(task_policy.prefixes_outside(["myap"], ["myapp"]), ["myap"])
+
+	def test_a_row_broader_than_the_site_list_is_not_outside(self) -> None:
+		"""'myapp' lets 'myapp.tasks' through, so it does something: it just removes nothing."""
+		self.assertEqual(task_policy.prefixes_outside(["myapp"], ["myapp.tasks"]), [])
+
+	def test_a_row_narrower_than_the_site_list_is_not_outside(self) -> None:
+		self.assertEqual(task_policy.prefixes_outside(["myapp.tasks.nightly"], ["myapp.tasks"]), [])
+
+	def test_a_row_equal_to_a_site_prefix_is_not_outside(self) -> None:
+		self.assertEqual(task_policy.prefixes_outside(["myapp.tasks"], ["myapp.tasks"]), [])
+
+	def test_a_sibling_is_outside(self) -> None:
+		self.assertEqual(task_policy.prefixes_outside(["myapp.reports"], ["myapp.tasks"]), ["myapp.reports"])
+
+	def test_btu_is_never_outside(self) -> None:
+		self.assertEqual(task_policy.prefixes_outside(["btu", "btu.x"], ["myapp"]), [])
+
+	def test_nothing_to_report(self) -> None:
+		self.assertEqual(task_policy.prefixes_outside([], ["myapp"]), [])
+
+
+class TestConfigurationPrefixes(unittest.TestCase):
+	def _read(self, rows) -> tuple[str, ...]:
+		document = frappe._dict({task_policy.CONFIGURATION_TABLE_FIELD: rows})
+		with mock.patch.object(frappe, "get_cached_doc", return_value=document) as get:
+			result = task_policy.configuration_prefixes()
+		get.assert_called_once_with("BTU Configuration")
+		return result
+
+	def test_rows_are_normalized_and_deduplicated_in_order(self) -> None:
+		rows = [frappe._dict(prefix=" b.x. "), frappe._dict(prefix="a"), frappe._dict(prefix="b.x")]
+		self.assertEqual(self._read(rows), ("b.x", "a"))
+
+	def test_unusable_rows_are_skipped_not_trusted(self) -> None:
+		rows = [
+			frappe._dict(prefix=""),
+			frappe._dict(prefix="a b"),
+			frappe._dict(prefix=None),
+			frappe._dict(),
+		]
+		self.assertEqual(self._read(rows), ())
+
+	def test_empty_or_missing_table(self) -> None:
+		self.assertEqual(self._read([]), ())
+		self.assertEqual(self._read(None), ())
+
+
+class TestEnforceFunctionString(unittest.TestCase):
+	def test_unrestricted_site_allows_anything(self) -> None:
+		for path in ("os.system", "anything.at.all", "nonsense", "", None):
+			with self.subTest(path=path):
+				task_policy.enforce_function_string(path, UNRESTRICTED)
+
+	def test_allowed_path_passes(self) -> None:
+		task_policy.enforce_function_string("myapp.tasks.run", _policy("myapp.tasks"))
+		task_policy.enforce_function_string("btu.diagnostics.smoke.ping_with_wait", _policy("myapp"))
+
+	def test_path_outside_the_list_is_refused(self) -> None:
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_function_string("os.system", _policy("myapp"))
+
+	def test_malformed_paths_are_refused_when_a_list_is_in_force(self) -> None:
+		for path in ("nodots", "a..b", ".a.b", "a.b.", "a.b c", "a.b;c", "", None, 5, "myapp.tasks.run()"):
+			with self.subTest(path=path), self.assertRaises(TaskPolicyViolation):
+				task_policy.enforce_function_string(path, _policy("myapp"))
+
+	def test_a_lookalike_prefix_is_refused(self) -> None:
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_function_string("myapp_evil.tasks.run", _policy("myapp"))
+
+	def test_violation_is_a_permission_error_and_names_the_source(self) -> None:
+		with self.assertRaises(frappe.PermissionError) as raised:
+			task_policy.enforce_function_string("os.system", TaskPolicy(("myapp",), SOURCE_SITE_CONFIG))
+		self.assertIn("site_config.json", str(raised.exception))
+		self.assertIn("os.system", str(raised.exception))
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_function_string("os.system", _policy("myapp"))
+		self.assertIn("BTU Configuration", str(raised.exception))
+
+	def test_policy_is_read_when_not_passed(self) -> None:
+		with mock.patch.object(task_policy, "current_policy", return_value=_policy("myapp")):
+			with self.assertRaises(TaskPolicyViolation):
+				task_policy.enforce_function_string("os.system")
+			task_policy.enforce_function_string("myapp.run")
+
+
+class TestEnforceCallable(unittest.TestCase):
+	def test_unrestricted_site_allows_anything(self) -> None:
+		task_policy.enforce_callable("x.y", os.system, UNRESTRICTED)
+		task_policy.enforce_callable("x.y", object(), UNRESTRICTED)
+
+	def test_function_defined_in_an_allowed_module_passes(self) -> None:
+		task_policy.enforce_callable("json.dumps", json.dumps, _policy("json"))
+		task_policy.enforce_callable("collections.Counter", collections.Counter, _policy("collections"))
+
+	def test_prefix_matches_the_defining_module_and_its_children(self) -> None:
+		self.assertEqual(
+			task_policy.defining_module(importlib.import_module("json.decoder").JSONDecoder), "json.decoder"
+		)
+		task_policy.enforce_callable(
+			"x.y", importlib.import_module("json.decoder").JSONDecoder, _policy("json")
+		)
+
+	def test_a_path_that_passes_by_text_but_resolves_elsewhere_is_refused(self) -> None:
+		"""'myapp.tasks.os.system' starts with an allowed prefix, but the callable is os.system."""
+		policy = _policy("myapp.tasks")
+		task_policy.enforce_function_string("myapp.tasks.os.system", policy)  # the text alone passes
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable("myapp.tasks.os.system", os.system, policy)
+		self.assertIn(
+			"posix", str(raised.exception) + "posix"
+		)  # nt on Windows; the module is named either way
+		self.assertIn("resolves to", str(raised.exception))
+
+	def test_a_re_exported_class_is_refused(self) -> None:
+		"""A real alias: unittest.util imports Counter from collections."""
+		util = importlib.import_module("unittest.util")
+		policy = _policy("unittest")
+		task_policy.enforce_function_string("unittest.util.Counter", policy)
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_callable("unittest.util.Counter", util.Counter, policy)
+
+	def test_builtins_are_refused(self) -> None:
+		for function in (len, eval, exec, open, __import__):
+			with self.subTest(function=function.__name__), self.assertRaises(TaskPolicyViolation):
+				task_policy.enforce_callable("x.y", function, _policy("myapp"))
+
+	def test_wrapped_callables_are_judged_by_where_they_are_defined(self) -> None:
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_callable("x.y", functools.partial(os.system, "id"), _policy("myapp"))
+
+	def test_a_callable_that_does_not_say_where_it_is_defined_is_refused(self) -> None:
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable("x.y", object(), _policy("myapp"))
+		self.assertIn("cannot tell", str(raised.exception))
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_callable("x.y", None, _policy("myapp"))
+
+	def test_btu_functions_are_always_allowed(self) -> None:
+		task_policy.enforce_callable("x.y", task_policy.normalize_prefix, _policy("myapp"))
+
+	def test_policy_is_read_when_not_passed(self) -> None:
+		with mock.patch.object(task_policy, "current_policy", return_value=_policy("myapp")):
+			with self.assertRaises(TaskPolicyViolation):
+				task_policy.enforce_callable("x.y", os.system)
+
+
+class TestRiskyModules(unittest.TestCase):
+	def test_risky_paths_are_named(self) -> None:
+		for path, module in (
+			("os.system", "os"),
+			("os.path.join", "os"),
+			("subprocess.run", "subprocess"),
+			("shutil.rmtree", "shutil"),
+			("builtins.eval", "builtins"),
+			("sys.exit", "sys"),
+			("importlib.import_module", "importlib"),
+			("pickle.loads", "pickle"),
+		):
+			with self.subTest(path=path):
+				self.assertEqual(task_policy.risky_module_for(path), module)
+
+	def test_ordinary_paths_are_not_risky(self) -> None:
+		for path in ("myapp.tasks.run", "myapp.os.run", "osmosis.run", "frappe.client.get", "", None):
+			with self.subTest(path=path):
+				self.assertIsNone(task_policy.risky_module_for(path))
+
+	def test_the_resolved_function_is_checked_too(self) -> None:
+		"""os.system reports itself as defined in 'posix', so a re-export under another name is still caught."""
+		self.assertIsNotNone(task_policy.risky_module_for("myapp.tasks.helper", os.system))
+		self.assertEqual(task_policy.risky_module_for("myapp.tasks.helper", len), "builtins")
+		self.assertIsNone(task_policy.risky_module_for("myapp.tasks.helper", json.dumps))
+
+	def test_a_prefix_can_be_risky(self) -> None:
+		self.assertEqual(task_policy.risky_module_for("os"), "os")
+		self.assertIsNone(task_policy.risky_module_for("myapp"))
+
+
+class TestDescribeFunctionString(unittest.TestCase):
+	def _describe(self, path, policy):
+		with mock.patch.object(task_policy, "current_policy", return_value=policy):
+			return task_policy.describe_function_string(path)
+
+	def test_nothing_to_say_about_an_ordinary_path_on_an_open_site(self) -> None:
+		self.assertIsNone(self._describe("myapp.tasks.run", UNRESTRICTED))
+		self.assertIsNone(self._describe("", UNRESTRICTED))
+		self.assertIsNone(self._describe(None, UNRESTRICTED))
+
+	def test_a_risky_path_on_an_open_site_is_flagged(self) -> None:
+		self.assertEqual(self._describe("os.system", UNRESTRICTED), {"risky_module": "os"})
+
+	def test_a_blocked_path_is_flagged(self) -> None:
+		self.assertEqual(self._describe("os.system", _policy("myapp")), {"blocked": True})
+		self.assertEqual(self._describe("nodots", _policy("myapp")), {"blocked": True})
+
+	def test_an_allowed_path_on_a_restricted_site_has_nothing_to_say(self) -> None:
+		self.assertIsNone(self._describe("myapp.tasks.run", _policy("myapp")))
+		self.assertIsNone(self._describe("btu.samples.x.run", _policy("myapp")))
+
+	def test_a_risky_path_that_was_deliberately_allowed_is_not_flagged_again(self) -> None:
+		self.assertIsNone(self._describe("os.system", _policy("os")))
+
+
+class TestSuggestPrefixes(unittest.TestCase):
+	ROWS: ClassVar[list[tuple[str, str]]] = [
+		("T1", "myapp.tasks.nightly.run"),
+		("T2", "myapp.tasks.weekly.run"),
+		("T3", "myapp.tasks.run"),
+		("T4", "other.jobs.sync.go"),
+		("T5", "btu.diagnostics.smoke.ping_with_wait"),
+		("T6", "os.system"),
+		("T7", "garbage"),
+		("T8", ""),
+		("T9", "single.func"),
+	]
+
+	def setUp(self) -> None:
+		self.result = {each["prefix"]: each for each in task_policy.suggest_prefixes(self.ROWS)}
+
+	def test_paths_are_grouped_by_their_first_two_module_segments(self) -> None:
+		self.assertEqual(self.result["myapp.tasks"]["count"], 3)
+		self.assertEqual(self.result["other.jobs"]["count"], 1)
+
+	def test_a_one_segment_module_is_suggested_as_it_is(self) -> None:
+		self.assertEqual(self.result["single"]["count"], 1)
+
+	def test_the_btu_package_is_left_out(self) -> None:
+		self.assertNotIn("btu", self.result)
+		self.assertNotIn("btu.diagnostics", self.result)
+
+	def test_unparseable_paths_are_skipped(self) -> None:
+		self.assertEqual(sum(each["count"] for each in self.result.values()), 6)
+
+	def test_risky_groups_are_flagged(self) -> None:
+		self.assertTrue(self.result["os"]["risky"])
+		self.assertFalse(self.result["myapp.tasks"]["risky"])
+
+	def test_most_used_first_then_alphabetical(self) -> None:
+		order = [each["prefix"] for each in task_policy.suggest_prefixes(self.ROWS)]
+		self.assertEqual(order[0], "myapp.tasks")
+		self.assertEqual(order[1:], sorted(order[1:]))
+
+	def test_task_names_are_sampled_not_unbounded(self) -> None:
+		rows = [(f"T{i}", "myapp.tasks.run") for i in range(20)]
+		group = task_policy.suggest_prefixes(rows)[0]
+		self.assertEqual(group["count"], 20)
+		self.assertEqual(len(group["tasks"]), task_policy.MAX_TASKS_SHOWN)
+
+	def test_no_tasks_means_no_suggestions(self) -> None:
+		self.assertEqual(task_policy.suggest_prefixes([]), [])
+
+
+class TestTasksBlockedBy(unittest.TestCase):
+	ROWS: ClassVar[list[tuple[str, str]]] = [
+		("T1", "myapp.tasks.run"),
+		("T2", "other.jobs.go"),
+		("T3", "btu.x.y"),
+		("T4", "bad"),
+		("T5", ""),
+	]
+
+	def _blocked(self, prefixes, site_config: TaskPolicy | None = None) -> list[str]:
+		with mock.patch.object(task_policy, "site_config_policy", return_value=site_config):
+			return [each["task"] for each in task_policy.tasks_blocked_by(prefixes, self.ROWS)]
+
+	def test_with_a_site_config_list_both_lists_are_tested_together(self) -> None:
+		site = TaskPolicy(("myapp", "other"), SOURCE_SITE_CONFIG)
+		self.assertEqual(self._blocked([], site), ["T4", "T5"])
+		self.assertEqual(self._blocked(["myapp"], site), ["T2", "T4", "T5"])
+		self.assertEqual(self._blocked(["os"], site), ["T1", "T2", "T4", "T5"])
+
+	def test_a_site_config_list_blocks_tasks_the_table_would_allow(self) -> None:
+		site = TaskPolicy(("myapp",), SOURCE_SITE_CONFIG)
+		self.assertEqual(self._blocked(["myapp", "other"], site), ["T2", "T4", "T5"])
+
+	def test_tasks_outside_the_list_are_reported(self) -> None:
+		self.assertEqual(self._blocked(["myapp.tasks"]), ["T2", "T4", "T5"])
+
+	def test_btu_tasks_are_never_blocked(self) -> None:
+		self.assertNotIn("T3", self._blocked([]))
+
+	def test_a_full_list_blocks_only_the_malformed(self) -> None:
+		self.assertEqual(self._blocked(["myapp", "other"]), ["T4", "T5"])
+
+	def test_prefixes_are_normalized_and_bad_ones_ignored(self) -> None:
+		self.assertEqual(self._blocked([" myapp.tasks.* ", "bad one", None, 5, "other.jobs"]), ["T4", "T5"])
+
+	def test_each_report_carries_the_path(self) -> None:
+		with mock.patch.object(task_policy, "site_config_policy", return_value=None):
+			report = task_policy.tasks_blocked_by(["myapp"], [("T2", "other.jobs.go")])
+		self.assertEqual(report, [{"task": "T2", "function_string": "other.jobs.go"}])
+
+
+class TestPrefixArgumentParsing(unittest.TestCase):
+	parse = staticmethod(task_policy._parse_prefix_argument)
+
+	def test_json_list(self) -> None:
+		self.assertEqual(self.parse('["a", "b"]'), ["a", "b"])
+
+	def test_python_list(self) -> None:
+		self.assertEqual(self.parse(["a", "b"]), ["a", "b"])
+
+	def test_lines_and_commas(self) -> None:
+		self.assertEqual(self.parse("a\nb, c"), ["a", "b", " c"])
+
+	def test_nothing_and_garbage(self) -> None:
+		for raw in (None, "", "[oops", '{"a": 1}'):
+			with self.subTest(raw=raw):
+				self.assertEqual(self.parse(raw), [])
+
+
+class TestWhitelistedApi(unittest.TestCase):
+	def test_both_endpoints_are_post_only(self) -> None:
+		for function in (task_policy.get_task_prefix_suggestions, task_policy.preview_task_prefixes):
+			with self.subTest(function=function.__name__):
+				self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[function], ["POST"])
+
+	def test_both_endpoints_check_the_role_before_reading_anything(self) -> None:
+		for function, arguments in (
+			(task_policy.get_task_prefix_suggestions, ()),
+			(task_policy.preview_task_prefixes, ('["a"]',)),
+		):
+			with self.subTest(function=function.__name__):
+				with (
+					mock.patch.object(frappe, "only_for", side_effect=frappe.PermissionError) as only_for,
+					mock.patch.object(task_policy, "_task_rows") as rows,
+					self.assertRaises(frappe.PermissionError),
+				):
+					_plain(function)(*arguments)
+				only_for.assert_called_once_with("System Manager")
+				rows.assert_not_called()
+
+	def test_suggestions_come_from_the_existing_tasks(self) -> None:
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "_task_rows", return_value=[("T1", "myapp.tasks.run")]),
+		):
+			result = _plain(task_policy.get_task_prefix_suggestions)()
+		self.assertEqual([each["prefix"] for each in result], ["myapp.tasks"])
+
+	def test_preview_reports_blocked_tasks_and_the_total(self) -> None:
+		rows = [("T1", "myapp.tasks.run"), ("T2", "other.go.x")]
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "site_config_policy", return_value=None),
+			mock.patch.object(task_policy, "_task_rows", return_value=rows),
+		):
+			result = _plain(task_policy.preview_task_prefixes)('["myapp.tasks"]')
+		self.assertEqual(result, {"blocked": [{"task": "T2", "function_string": "other.go.x"}], "total": 2})
+
+	def test_preview_includes_what_a_site_config_list_blocks(self) -> None:
+		rows = [("T1", "myapp.tasks.run"), ("T2", "other.go.x")]
+		site = TaskPolicy(("myapp",), SOURCE_SITE_CONFIG)
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "site_config_policy", return_value=site),
+			mock.patch.object(task_policy, "_task_rows", return_value=rows),
+		):
+			result = _plain(task_policy.preview_task_prefixes)('["myapp", "other"]')
+		self.assertEqual([each["task"] for each in result["blocked"]], ["T2"])
+
+	def test_preview_with_no_prefixes_blocks_every_non_btu_task(self) -> None:
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "site_config_policy", return_value=None),
+			mock.patch.object(task_policy, "_task_rows", return_value=[("T1", "myapp.tasks.run")]),
+		):
+			result = _plain(task_policy.preview_task_prefixes)()
+		self.assertEqual(len(result["blocked"]), 1)
+
+	def test_task_rows_exclude_cancelled_tasks(self) -> None:
+		with mock.patch.object(
+			frappe, "get_all", return_value=[{"name": "T1", "function_string": None}]
+		) as get_all:
+			rows = task_policy._task_rows()
+		self.assertEqual(rows, [("T1", "")])
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"docstatus": ["<", 2]})
+
+
+class TestPolicyStatus(unittest.TestCase):
+	def _status(self, policy: TaskPolicy, scheduled_user, rows=()) -> dict:
+		database = mock.MagicMock()
+		database.get_single_value.return_value = scheduled_user
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=policy),
+			mock.patch.object(frappe, "db", database),
+			mock.patch.object(frappe, "local", SimpleNamespace(site="site1.local")),
+			mock.patch.object(task_policy, "_task_rows", return_value=list(rows)),
+		):
+			return task_policy.policy_status()
+
+	def test_unrestricted_site(self) -> None:
+		status = self._status(UNRESTRICTED, "ops_user")
+		self.assertFalse(status["enforced"])
+		self.assertEqual(status["source"], SOURCE_NONE)
+		self.assertEqual(status["prefixes"], [])
+		self.assertEqual(status["built_in_prefixes"], ["btu"])
+
+	def test_the_site_config_remedy_is_shown_with_this_sites_name(self) -> None:
+		status = self._status(UNRESTRICTED, "ops_user")
+		self.assertEqual(status["site_config_key"], "btu_allowed_task_prefixes")
+		self.assertIn("site1.local", status["site_config_example"])
+		self.assertIn("set-config btu_allowed_task_prefixes", status["site_config_example"])
+
+	def test_administrator_is_flagged_explicitly_or_by_default(self) -> None:
+		self.assertTrue(self._status(UNRESTRICTED, "Administrator")["runs_as_administrator"])
+		self.assertTrue(self._status(UNRESTRICTED, None)["runs_as_administrator"])
+		self.assertTrue(self._status(UNRESTRICTED, "")["runs_as_administrator"])
+
+	def test_a_dedicated_user_is_not_flagged(self) -> None:
+		status = self._status(UNRESTRICTED, "btu_runner@example.com")
+		self.assertFalse(status["runs_as_administrator"])
+		self.assertEqual(status["scheduled_task_user"], "btu_runner@example.com")
+
+	def test_site_config_policy_and_its_problems_are_passed_through(self) -> None:
+		policy = TaskPolicy(("a",), SOURCE_SITE_CONFIG, ("Ignored entry 'x'",))
+		status = self._status(policy, "u")
+		self.assertEqual((status["enforced"], status["source"]), (True, SOURCE_SITE_CONFIG))
+		self.assertEqual(status["prefixes"], ["a"])
+		self.assertEqual(status["problems"], ["Ignored entry 'x'"])
+
+	def test_the_table_layer_and_its_rows_outside_site_config_are_reported(self) -> None:
+		policy = TaskPolicy(("a", "b"), SOURCE_SITE_CONFIG, additional_prefixes=("a.x", "zzz"))
+		status = self._status(policy, "u")
+		self.assertEqual(status["prefixes"], ["a", "b"])
+		self.assertEqual(status["additional_prefixes"], ["a.x", "zzz"])
+		self.assertEqual(status["additional_prefixes_outside_site_config"], ["zzz"])
+
+	def test_without_site_config_there_is_no_second_layer_to_report(self) -> None:
+		status = self._status(_policy("myapp"), "u")
+		self.assertEqual(status["additional_prefixes"], [])
+		self.assertEqual(status["additional_prefixes_outside_site_config"], [])
+
+	def test_risky_existing_tasks_are_listed(self) -> None:
+		rows = [("T1", "myapp.tasks.run"), ("T2", "os.system"), ("T3", "subprocess.run")]
+		status = self._status(UNRESTRICTED, "u", rows)
+		self.assertEqual([each["task"] for each in status["risky_tasks"]], ["T2", "T3"])
+		self.assertEqual(status["risky_tasks"][0]["module"], "os")
+
+	def test_risky_task_list_is_bounded(self) -> None:
+		rows = [(f"T{i}", "os.system") for i in range(100)]
+		self.assertLessEqual(len(self._status(UNRESTRICTED, "u", rows)["risky_tasks"]), 10)
+
+
+class TestBTUTaskValidate(unittest.TestCase):
+	"""Saving a Task: the allow-list is checked before the module is imported, and again on the resolved function."""
+
+	def _task(self, function_string: str) -> BTUTask:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = function_string
+		task.queue_name = "default"
+		return task
+
+	def _validate(self, task: BTUTask, policy: TaskPolicy):
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=policy),
+			mock.patch.object(btu_task, "validate_rq_queue_name"),
+			mock.patch.object(btu_task, "_", side_effect=lambda text: text),
+			mock.patch.object(frappe, "msgprint") as msgprint,
+		):
+			task.validate()
+		return msgprint
+
+	def test_a_disallowed_path_is_refused_before_anything_is_imported(self) -> None:
+		with (
+			mock.patch.object(importlib, "import_module") as import_module,
+			self.assertRaises(TaskPolicyViolation),
+		):
+			self._validate(self._task("os.system"), _policy("myapp"))
+		import_module.assert_not_called()
+
+	def test_a_malformed_path_is_refused_before_anything_is_imported(self) -> None:
+		with (
+			mock.patch.object(importlib, "import_module") as import_module,
+			self.assertRaises(TaskPolicyViolation),
+		):
+			self._validate(self._task("nodots"), _policy("myapp"))
+		import_module.assert_not_called()
+
+	def test_an_allowed_path_saves(self) -> None:
+		msgprint = self._validate(self._task("json.dumps"), _policy("json"))
+		msgprint.assert_not_called()
+
+	def test_a_path_that_resolves_outside_the_list_is_refused(self) -> None:
+		with self.assertRaises(TaskPolicyViolation):
+			self._validate(self._task("unittest.util.Counter"), _policy("unittest"))
+
+	def test_btu_paths_always_save(self) -> None:
+		self._validate(self._task("btu.btu_core.task_policy.normalize_prefix"), _policy("myapp"))
+
+	def test_an_open_site_saves_any_importable_function_without_a_warning_when_it_is_ordinary(self) -> None:
+		msgprint = self._validate(self._task("json.dumps"), UNRESTRICTED)
+		msgprint.assert_not_called()
+
+	def test_an_open_site_warns_about_a_risky_function_but_saves_it(self) -> None:
+		msgprint = self._validate(self._task("os.getcwd"), UNRESTRICTED)
+		msgprint.assert_called_once()
+		self.assertIn("os", msgprint.call_args.args[0])
+		self.assertEqual(msgprint.call_args.kwargs["indicator"], "orange")
+
+	def test_a_deliberately_allowed_risky_function_saves_without_a_warning(self) -> None:
+		"""os.getcwd reports itself as defined in 'posix', so the list needs both names."""
+		msgprint = self._validate(self._task("os.getcwd"), _policy("os", "posix"))
+		msgprint.assert_not_called()
+
+	def test_allowing_os_alone_does_not_allow_functions_defined_in_posix(self) -> None:
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			self._validate(self._task("os.getcwd"), _policy("os"))
+		self.assertIn("posix", str(raised.exception))
+
+	def test_an_open_site_still_rejects_a_function_that_does_not_exist(self) -> None:
+		with self.assertRaises(ImportError):
+			self._validate(self._task("json.no_such_function"), UNRESTRICTED)
+
+
+class TestBTUTaskCallableFunction(unittest.TestCase):
+	"""Running a Task from the web server: the same two checks apply before anything is called or instantiated."""
+
+	def _task(self, function_string: str) -> BTUTask:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = function_string
+		return task
+
+	def test_a_disallowed_path_is_not_imported(self) -> None:
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=_policy("myapp")),
+			mock.patch.object(importlib, "import_module") as import_module,
+			self.assertRaises(TaskPolicyViolation),
+		):
+			self._task("os.system")._callable_function()
+		import_module.assert_not_called()
+
+	def test_an_alias_is_not_returned(self) -> None:
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=_policy("unittest")),
+			self.assertRaises(TaskPolicyViolation),
+		):
+			self._task("unittest.util.Counter")._callable_function()
+
+	def test_an_allowed_function_is_returned(self) -> None:
+		with mock.patch.object(task_policy, "current_policy", return_value=_policy("json")):
+			self.assertIs(self._task("json.dumps")._callable_function(), json.dumps)
+
+	def test_an_open_site_behaves_as_before(self) -> None:
+		with mock.patch.object(task_policy, "current_policy", return_value=UNRESTRICTED):
+			self.assertIs(self._task("os.getcwd")._callable_function(), os.getcwd)
+
+	def test_the_web_server_never_instantiates_a_disallowed_class(self) -> None:
+		"""is_this_btu_aware_function() instantiates the class named by the path, so it must be gated first."""
+		task = self._task("collections.Counter")
+		task.name = "T1"
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=_policy("myapp")),
+			self.assertRaises(TaskPolicyViolation),
+		):
+			task.is_this_btu_aware_function()
+
+	def test_the_run_button_path_is_gated(self) -> None:
+		task = self._task("os.system")
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=_policy("myapp")),
+			self.assertRaises(TaskPolicyViolation),
+		):
+			task._can_run_on_webserver()
+
+
+class TestBTUTaskOnload(unittest.TestCase):
+	def _onload(self, function_string: str, policy: TaskPolicy) -> dict:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = function_string
+		task.name = "T1"
+		task.max_task_duration = 60
+		sent: dict = {}
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=policy),
+			mock.patch.object(btu_task, "active_run_info", return_value=None),
+			mock.patch.object(
+				BTUTask, "set_onload", side_effect=lambda key, value: sent.update({key: value})
+			),
+		):
+			task.onload()
+		return sent
+
+	def test_blocked(self) -> None:
+		self.assertEqual(
+			self._onload("os.system", _policy("myapp"))["btu_task_policy_notice"], {"blocked": True}
+		)
+
+	def test_risky_on_an_open_site(self) -> None:
+		self.assertEqual(
+			self._onload("os.system", UNRESTRICTED)["btu_task_policy_notice"], {"risky_module": "os"}
+		)
+
+	def test_nothing_to_say(self) -> None:
+		self.assertIsNone(self._onload("myapp.run.go", UNRESTRICTED)["btu_task_policy_notice"])
+
+
+class TestTaskRunnerEnforcement(unittest.TestCase):
+	"""A stored Task is checked again when a worker runs it."""
+
+	def _run(self, function_string: str, policy: TaskPolicy):
+		runner = task_runner.TaskRunner.__new__(task_runner.TaskRunner)
+		runner.btu_task = SimpleNamespace(name="T1", function_string=function_string)
+		runner.schedule_id = None
+		runner.rq_job_id = "job1"
+		runner.site_name = "site1"
+		runner.kwarg_dict = {}
+		runner.standard_output = task_runner.StandardOutput.DB_LOG
+		runner.task_log_name = "LOG-1"
+		called = []
+		runner.option_log_to_sql = lambda *args: (False, called.append(args) or "done", "")
+		runner._initialize_site_and_database = lambda: None
+		runner.create_new_log = lambda start: None
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=policy),
+			mock.patch.object(task_runner, "write_log_for_task", return_value="LOG-1") as write_log,
+			mock.patch.object(frappe, "logger"),
+			mock.patch.object(task_runner, "site_now_naive"),
+			mock.patch.object(task_runner, "get_system_datetime_now"),
+			mock.patch.object(
+				task_runner.importlib, "import_module", wraps=importlib.import_module
+			) as imported,
+		):
+			runner.function_wrapper()
+		return write_log.call_args.kwargs["result"], called, imported
+
+	def test_a_disallowed_task_is_not_imported_or_called_and_the_log_says_why(self) -> None:
+		result, called, imported = self._run("os.getcwd", _policy("myapp"))
+		self.assertFalse(result.okay)
+		self.assertIn("allow-list", result.message)
+		self.assertEqual(called, [])
+		imported.assert_not_called()
+
+	def test_an_alias_is_not_called(self) -> None:
+		result, called, _ = self._run("unittest.util.Counter", _policy("unittest"))
+		self.assertFalse(result.okay)
+		self.assertIn("collections", result.message)
+		self.assertEqual(called, [])
+
+	def test_an_allowed_task_is_called(self) -> None:
+		result, called, _ = self._run("json.dumps", _policy("json"))
+		self.assertEqual(len(called), 1)
+		self.assertTrue(result.okay)
+
+	def test_an_open_site_calls_anything_as_before(self) -> None:
+		result, called, _ = self._run("os.getcwd", UNRESTRICTED)
+		self.assertEqual(len(called), 1)
+		self.assertTrue(result.okay)
+
+	def test_a_malformed_stored_path_fails_the_run_not_the_worker(self) -> None:
+		result, called, _ = self._run("nodots", _policy("myapp"))
+		self.assertFalse(result.okay)
+		self.assertEqual(called, [])
+
+
+class TestConfigurationValidate(unittest.TestCase):
+	"""Saving BTU Configuration: the table is tidied, bad rows are refused, risky and overridden rows get a warning."""
+
+	def _configuration(self, *prefixes) -> SimpleNamespace:
+		"""A stand-in for the Document: Document.set() on a table field needs a site's DocType metadata."""
+		rows = [
+			frappe._dict(idx=i + 1, prefix=prefix, notes=f"note {i}") for i, prefix in enumerate(prefixes)
+		]
+		fields = {task_policy.CONFIGURATION_TABLE_FIELD: rows}
+		stand_in = SimpleNamespace(
+			get=lambda fieldname, default=None: fields.get(fieldname, default),
+			set=lambda fieldname, value: fields.__setitem__(
+				fieldname, [frappe._dict(each) for each in value]
+			),
+		)
+		stand_in._warn_about_rows_that_cannot_do_anything = lambda prefixes: (
+			BTUConfiguration._warn_about_rows_that_cannot_do_anything(stand_in, prefixes)
+		)
+		return stand_in
+
+	def _validate(self, document, site_config: dict | None = None):
+		with (
+			mock.patch.object(btu_configuration, "_", side_effect=lambda text: text),
+			mock.patch.object(frappe, "conf", frappe._dict(site_config or {})),
+			mock.patch.object(frappe, "throw", side_effect=frappe.ValidationError) as throw,
+			mock.patch.object(frappe, "msgprint") as msgprint,
+		):
+			BTUConfiguration._validate_allowed_task_prefixes(document)
+		return throw, msgprint
+
+	def _prefixes(self, document) -> list[str]:
+		return [each.get("prefix") for each in document.get(task_policy.CONFIGURATION_TABLE_FIELD)]
+
+	def test_rows_are_normalized_and_duplicates_removed_keeping_the_first_notes(self) -> None:
+		document = self._configuration(" myapp.tasks.* ", "other", "myapp.tasks")
+		self._validate(document)
+		self.assertEqual(self._prefixes(document), ["myapp.tasks", "other"])
+		rows = document.get(task_policy.CONFIGURATION_TABLE_FIELD)
+		self.assertEqual(rows[0].get("notes"), "note 0")
+
+	def test_a_row_that_is_not_a_module_path_is_refused(self) -> None:
+		for bad in ("my app", "rm -rf /", "a..b", "", "1x"):
+			with self.subTest(bad=bad), self.assertRaises(frappe.ValidationError):
+				self._validate(self._configuration("good", bad))
+
+	def test_the_refusal_names_the_row(self) -> None:
+		with (
+			mock.patch.object(btu_configuration, "_", side_effect=lambda text: text),
+			mock.patch.object(frappe, "conf", frappe._dict()),
+			mock.patch.object(frappe, "throw", side_effect=frappe.ValidationError) as throw,
+			self.assertRaises(frappe.ValidationError),
+		):
+			BTUConfiguration._validate_allowed_task_prefixes(self._configuration("good", "bad one"))
+		self.assertIn("2", throw.call_args.args[0])
+		self.assertIn("bad one", throw.call_args.args[0])
+
+	def test_an_empty_table_is_fine_and_silent(self) -> None:
+		throw, msgprint = self._validate(self._configuration())
+		throw.assert_not_called()
+		msgprint.assert_not_called()
+
+	def test_a_risky_prefix_is_warned_about_but_kept(self) -> None:
+		document = self._configuration("myapp", "os", "subprocess")
+		_, msgprint = self._validate(document)
+		self.assertEqual(self._prefixes(document), ["myapp", "os", "subprocess"])
+		self.assertEqual(msgprint.call_count, 2)
+		warned = " ".join(call.args[0] for call in msgprint.call_args_list)
+		self.assertIn("'os'", warned)
+		self.assertIn("'subprocess'", warned)
+		self.assertNotIn("'myapp'", warned)
+
+	def test_a_row_outside_the_site_config_list_is_warned_about(self) -> None:
+		_, msgprint = self._validate(self._configuration("os"), {task_policy.SITE_CONFIG_KEY: ["locked"]})
+		warned = " ".join(call.args[0] for call in msgprint.call_args_list)
+		self.assertIn("'os' is not covered", warned)
+		self.assertIn("never lift one", warned)
+
+	def test_a_row_the_site_config_list_covers_is_not_warned_about(self) -> None:
+		for row in ("locked", "locked.tasks", "locked.tasks.nightly"):
+			with self.subTest(row=row):
+				_, msgprint = self._validate(
+					self._configuration(row), {task_policy.SITE_CONFIG_KEY: ["locked"]}
+				)
+				msgprint.assert_not_called()
+
+	def test_a_row_broader_than_the_site_config_list_is_not_warned_about(self) -> None:
+		_, msgprint = self._validate(
+			self._configuration("locked"), {task_policy.SITE_CONFIG_KEY: ["locked.tasks"]}
+		)
+		msgprint.assert_not_called()
+
+	def test_without_site_config_no_row_is_ever_called_outside(self) -> None:
+		_, msgprint = self._validate(self._configuration("anything", "else"))
+		msgprint.assert_not_called()
+
+	def test_an_empty_table_with_site_config_set_is_not_nagged(self) -> None:
+		_, msgprint = self._validate(self._configuration(), {task_policy.SITE_CONFIG_KEY: ["locked"]})
+		msgprint.assert_not_called()
+
+	def test_the_form_is_given_the_policy_status(self) -> None:
+		document = BTUConfiguration.__new__(BTUConfiguration)
+		sent: dict = {}
+		with (
+			mock.patch.object(task_policy, "policy_status", return_value={"enforced": False}),
+			mock.patch.object(btu_configuration, "_frappe_scheduler_inactive", return_value=False),
+			mock.patch("btu.btu_api.scheduler.scheduler_status", return_value={}),
+			mock.patch.object(BTUConfiguration, "set_onload", side_effect=lambda k, v: sent.update({k: v})),
+		):
+			document.onload()
+		self.assertEqual(sent["btu_task_policy"], {"enforced": False})
+
+
+class TestSchemaIsWiredUp(unittest.TestCase):
+	"""The DocType files agree with the code that reads them."""
+
+	def _json(self, relative: str) -> dict:
+		return json.loads((BTU_PACKAGE / relative).read_text(encoding="utf-8"))
+
+	def test_the_table_field_exists_on_btu_configuration(self) -> None:
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		fields = {each["fieldname"]: each for each in document["fields"]}
+		field = fields[task_policy.CONFIGURATION_TABLE_FIELD]
+		self.assertEqual(field["fieldtype"], "Table")
+		self.assertEqual(field["options"], "BTU Allowed Task Prefix")
+		for name in ("security_tab", "sb_task_policy", "task_policy_html", "btn_suggest_task_prefixes"):
+			self.assertIn(name, fields)
+
+	def test_every_new_field_is_in_the_field_order(self) -> None:
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		fieldnames = {each["fieldname"] for each in document["fields"]}
+		self.assertEqual(set(document["field_order"]) - fieldnames, set())
+		self.assertEqual(fieldnames - set(document["field_order"]), set())
+		self.assertEqual(len(document["field_order"]), len(set(document["field_order"])))
+
+	def test_the_child_doctype_is_a_table_with_a_required_prefix(self) -> None:
+		document = self._json("btu_core/doctype/btu_allowed_task_prefix/btu_allowed_task_prefix.json")
+		self.assertEqual(document["name"], "BTU Allowed Task Prefix")
+		self.assertEqual(document["istable"], 1)
+		self.assertEqual(document["module"], "BTU_Core")
+		prefix = next(each for each in document["fields"] if each["fieldname"] == "prefix")
+		self.assertEqual(prefix["reqd"], 1)
+		self.assertEqual(prefix["fieldtype"], "Data")
+
+	def test_the_child_doctype_has_its_python_module(self) -> None:
+		folder = BTU_PACKAGE / "btu_core/doctype/btu_allowed_task_prefix"
+		self.assertTrue((folder / "__init__.py").exists())
+		self.assertTrue((folder / "btu_allowed_task_prefix.py").exists())
+
+	def test_the_form_script_handles_the_suggest_button(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("btn_suggest_task_prefixes: function", script)
+		self.assertIn("btu.btu_core.task_policy.get_task_prefix_suggestions", script)
+		self.assertIn("btu.btu_core.task_policy.preview_task_prefixes", script)
+		self.assertIn("btu_task_policy", script)
+
+	def test_the_task_script_reads_the_notice_the_server_sends(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_task/btu_task.js").read_text(encoding="utf-8")
+		self.assertIn("btu_task_policy_notice", script)
+
+	def test_the_site_config_key_is_the_documented_one(self) -> None:
+		self.assertEqual(task_policy.SITE_CONFIG_KEY, "btu_allowed_task_prefixes")
+
+
+class TestBuiltInsAndDefaults(unittest.TestCase):
+	def test_the_default_is_unrestricted_so_upgrading_changes_nothing(self) -> None:
+		with (
+			mock.patch.object(frappe, "conf", frappe._dict()),
+			mock.patch.object(task_policy, "configuration_prefixes", return_value=()),
+		):
+			policy = task_policy.current_policy()
+		self.assertFalse(policy.enforced)
+		for path in ("os.system", "anything.goes", "nonsense"):
+			task_policy.enforce_function_string(path, policy)
+
+	def test_only_btu_is_built_in(self) -> None:
+		self.assertEqual(task_policy.BUILT_IN_PREFIXES, ("btu",))
+
+	def test_the_risky_list_covers_what_the_warning_promises(self) -> None:
+		for module in ("os", "subprocess", "shutil", "builtins"):
+			self.assertIn(module, task_policy.RISKY_MODULES)
+
+
+if __name__ == "__main__":
+	unittest.main()

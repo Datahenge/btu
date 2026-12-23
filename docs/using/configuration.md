@@ -52,6 +52,17 @@ See [Email](email.md).
 
 These are *starting values*. Changing them doesn't change Tasks that already exist.
 
+## Security tab
+
+Restricts which Python functions Tasks may call. It is off until you add rows. See
+[Restricting which functions Tasks can call](task-allow-list.md).
+
+| Field or button | What it does |
+|-----------------|--------------|
+| Status panel | Says whether the list is off, set by this table, or locked by `site_config.json`, and warns when scheduled Tasks run as Administrator or when existing Tasks call risky functions. |
+| Suggest from existing Tasks | Proposes prefixes from the packages your Tasks use now, and previews which Tasks a list would block. |
+| Allowed Task Prefixes | The list. Empty means any function is allowed. When `site_config.json` sets `btu_allowed_task_prefixes`, a function must pass that list and this one: the table can add more restrictions, never remove one. |
+
 ## Failed RQ jobs
 
 The **Redis Queue** menu at the top of the form has tools for jobs the workers couldn't finish:

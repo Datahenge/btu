@@ -1,0 +1,436 @@
+"""Allow-list for the Python functions a BTU Task may call.
+
+A BTU Task stores a dotted path such as ``myapp.tasks.nightly.run``. BTU imports that module and calls
+the function, so whoever can write a Task chooses what code the workers run. This module lets a site
+restrict that to a list of module prefixes.
+
+There are two places to set the list:
+
+1. ``btu_allowed_task_prefixes`` in ``site_config.json``. It lives on the server's disk, so no Desk
+   user, System Manager included, can change it.
+2. The **Allowed Task Prefixes** table in BTU Configuration, which a System Manager can edit.
+
+Setting neither leaves the site unrestricted. This is the default, so upgrading changes nothing.
+
+When both are set, a path must pass **both** lists. The table can therefore add more restrictions on
+top of ``site_config.json``, and can never remove one that ``site_config.json`` defines.
+
+A path is allowed only if it passes two checks (:func:`enforce_function_string` and
+:func:`enforce_callable`). The first matches the text of the path, and runs before anything is
+imported. The second matches the module where the resolved function is defined, because a path like
+``myapp.tasks.os.system`` starts with an allowed prefix yet resolves to ``os.system``.
+
+BTU's own package (``btu``) is always allowed.
+"""
+
+# Copyright (c) 2021-2026, Datahenge LLC and contributors
+# For license information, please see license.txt
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from typing import Any
+
+import frappe
+
+SITE_CONFIG_KEY = "btu_allowed_task_prefixes"
+CONFIGURATION_DOCTYPE = "BTU Configuration"
+CONFIGURATION_TABLE_FIELD = "allowed_task_prefixes"
+
+SOURCE_SITE_CONFIG = "site_config"
+SOURCE_CONFIGURATION = "btu_configuration"
+SOURCE_NONE = "none"
+
+# BTU's own code is trusted by definition, and the Create Ping Task button needs it.
+BUILT_IN_PREFIXES: tuple[str, ...] = ("btu",)
+
+# Modules whose functions run commands, touch the file system or load code. A Task that targets one
+# gets a warning (never a block) while the site is unrestricted. ``posix`` and ``nt`` are where
+# ``os.system`` and friends report that they are defined.
+RISKY_MODULES: frozenset[str] = frozenset(
+	{
+		"os",
+		"posix",
+		"nt",
+		"subprocess",
+		"shutil",
+		"sys",
+		"builtins",
+		"importlib",
+		"ctypes",
+		"pty",
+		"socket",
+		"pickle",
+		"marshal",
+		"runpy",
+		"code",
+		"multiprocessing",
+	}
+)
+
+SUGGESTION_SEGMENTS = 2  # "myapp.tasks.nightly.run" is suggested as "myapp.tasks"
+MAX_TASKS_SHOWN = 5
+
+
+class TaskPolicyViolation(frappe.PermissionError):
+	"""A Task's function path is not on the allow-list."""
+
+
+@dataclass(frozen=True)
+class TaskPolicy:
+	"""The effective allow-list, and where it came from.
+
+	``prefixes`` is the main list. ``additional_prefixes`` is a second list that applies only on top of
+	a ``site_config.json`` list: the BTU Configuration table, when both are set. A path must pass every
+	list that is present.
+	"""
+
+	prefixes: tuple[str, ...]
+	source: str
+	problems: tuple[str, ...] = ()
+	additional_prefixes: tuple[str, ...] = ()
+
+	@property
+	def enforced(self) -> bool:
+		"""True when a list is in force. False means every function path is allowed."""
+		return self.source != SOURCE_NONE
+
+	def allows(self, dotted_path: str) -> bool:
+		"""True if ``dotted_path`` passes the main list and, when there is one, the additional list.
+
+		Passing a list means equalling, or sitting below, a built-in or listed prefix.
+		"""
+		if not _matches_any(dotted_path, BUILT_IN_PREFIXES + self.prefixes):
+			return False
+		if self.additional_prefixes:
+			return _matches_any(dotted_path, BUILT_IN_PREFIXES + self.additional_prefixes)
+		return True
+
+
+def normalize_prefix(raw: Any) -> str | None:
+	"""Return ``raw`` as a clean dotted prefix, or None if it is not one.
+
+	Surrounding spaces, a trailing dot and a trailing ``*`` are dropped, so ``"myapp.tasks.*"`` and
+	``"myapp.tasks"`` mean the same thing.
+	"""
+	if not isinstance(raw, str):
+		return None
+	text = raw.strip().rstrip("*. \t")
+	if not text:
+		return None
+	if not all(segment.isidentifier() for segment in text.split(".")):
+		return None
+	return text
+
+
+def _matches_any(dotted_path: str, prefixes: Iterable[str]) -> bool:
+	"""Match on whole dotted segments, so ``myapp`` never matches ``myapp_evil.x``."""
+	if not isinstance(dotted_path, str):
+		return False
+	return any(dotted_path == each or dotted_path.startswith(each + ".") for each in prefixes)
+
+
+def _parse_site_config_value(raw: Any) -> TaskPolicy | None:
+	"""Read the site_config value. None means the key is not in use.
+
+	A value that is set but unusable (a number, or entries that are not module paths) must not switch
+	the list off, so it yields a policy with no usable prefixes: nothing but ``btu`` is allowed.
+	"""
+	if raw is None or raw == [] or raw == () or (isinstance(raw, str) and not raw.strip()):
+		return None
+
+	problems: list[str] = []
+	if isinstance(raw, str):
+		text = raw.strip()
+		if text.startswith("["):
+			try:
+				entries = json.loads(text)
+			except ValueError:
+				entries = []
+				problems.append(f"{SITE_CONFIG_KEY} looks like a JSON list but is not valid JSON.")
+		else:
+			entries = text.split(",")
+	elif isinstance(raw, (list, tuple)):
+		entries = list(raw)
+	else:
+		entries = []
+		problems.append(f"{SITE_CONFIG_KEY} must be a list of module prefixes, not {type(raw).__name__}.")
+
+	if not isinstance(entries, list):
+		entries = []
+		problems.append(f"{SITE_CONFIG_KEY} must be a list of module prefixes.")
+
+	prefixes: list[str] = []
+	for each in entries:
+		prefix = normalize_prefix(each)
+		if prefix is None:
+			problems.append(f"Ignored {SITE_CONFIG_KEY} entry {each!r}: not a dotted module prefix.")
+		elif prefix not in prefixes:
+			prefixes.append(prefix)
+	return TaskPolicy(tuple(prefixes), SOURCE_SITE_CONFIG, tuple(problems))
+
+
+def configuration_prefixes() -> tuple[str, ...]:
+	"""The normalized prefixes in BTU Configuration's table. Bad rows are skipped, never trusted."""
+	document = frappe.get_cached_doc(CONFIGURATION_DOCTYPE)
+	prefixes: list[str] = []
+	for row in document.get(CONFIGURATION_TABLE_FIELD) or []:
+		prefix = normalize_prefix(row.get("prefix"))
+		if prefix and prefix not in prefixes:
+			prefixes.append(prefix)
+	return tuple(prefixes)
+
+
+def site_config_policy() -> TaskPolicy | None:
+	"""The list from ``site_config.json`` alone, or None when that key is not in use."""
+	return _parse_site_config_value(frappe.conf.get(SITE_CONFIG_KEY))
+
+
+def current_policy() -> TaskPolicy:
+	"""The allow-list in force right now.
+
+	A ``site_config.json`` list is the base. The BTU Configuration table, if it has rows, adds more
+	restrictions on top of it; it cannot lift any. Without a ``site_config.json`` list, the table is
+	the list. Without either, the site is unrestricted.
+	"""
+	prefixes = configuration_prefixes()
+	from_site_config = site_config_policy()
+	if from_site_config is not None:
+		return replace(from_site_config, additional_prefixes=prefixes)
+	if prefixes:
+		return TaskPolicy(prefixes, SOURCE_CONFIGURATION)
+	return TaskPolicy((), SOURCE_NONE)
+
+
+def prefixes_outside(candidates: Iterable[str], base_prefixes: Iterable[str]) -> list[str]:
+	"""The ``candidates`` that share no function with ``base_prefixes``.
+
+	Used to spot a table row that can never let anything through on a site whose ``site_config.json``
+	list does not cover it: a path has to pass both lists, and no path is under both. A row that is
+	broader than a listed prefix (``myapp`` against ``myapp.tasks``) is not outside: what it shares
+	with the list is still allowed.
+	"""
+	base = tuple(BUILT_IN_PREFIXES) + tuple(base_prefixes)
+	return [
+		each
+		for each in candidates
+		if not any(
+			each == other or each.startswith(other + ".") or other.startswith(each + ".") for other in base
+		)
+	]
+
+
+def _violation_message(function_string: str, policy: TaskPolicy, detail: str = "") -> str:
+	where = "site_config.json" if policy.source == SOURCE_SITE_CONFIG else "BTU Configuration"
+	listed = ", ".join(policy.prefixes) or "none"
+	message = (
+		f"Function '{function_string}' is not on this site's allow-list of Task functions "
+		f"(from {where}; allowed prefixes: {listed}"
+	)
+	if policy.additional_prefixes:
+		message += f"; BTU Configuration also requires: {', '.join(policy.additional_prefixes)}"
+	message += "; 'btu' is always allowed)."
+	return f"{message} {detail}".strip()
+
+
+def enforce_function_string(function_string: str | None, policy: TaskPolicy | None = None) -> None:
+	"""Raise TaskPolicyViolation unless the text of ``function_string`` is allowed.
+
+	Call this before importing anything named by the string.
+	"""
+	policy = policy or current_policy()
+	if not policy.enforced:
+		return
+	if not isinstance(function_string, str) or not _is_dotted_path(function_string):
+		raise TaskPolicyViolation(
+			_violation_message(str(function_string), policy, "It is not a dotted module path.")
+		)
+	if not policy.allows(function_string):
+		raise TaskPolicyViolation(_violation_message(function_string, policy))
+
+
+def enforce_callable(function_string: str, function: Any, policy: TaskPolicy | None = None) -> None:
+	"""Raise TaskPolicyViolation unless ``function`` is defined in an allowed module.
+
+	This catches a path whose text passes but that resolves to something else, such as
+	``myapp.tasks.os.system``, which is ``os.system``. A callable that does not say where it is
+	defined is refused.
+	"""
+	policy = policy or current_policy()
+	if not policy.enforced:
+		return
+	defined_in = defining_module(function)
+	if defined_in is None:
+		raise TaskPolicyViolation(
+			_violation_message(function_string, policy, "BTU cannot tell which module defines it.")
+		)
+	if not policy.allows(defined_in):
+		raise TaskPolicyViolation(
+			_violation_message(
+				function_string, policy, f"It resolves to a function defined in '{defined_in}'."
+			)
+		)
+
+
+def defining_module(function: Any) -> str | None:
+	"""The module that defines ``function``, or None if it does not say."""
+	name = getattr(function, "__module__", None)
+	if isinstance(name, str) and name:
+		return name
+	return None
+
+
+def _is_dotted_path(text: str) -> bool:
+	segments = text.split(".")
+	return len(segments) >= 2 and all(segment.isidentifier() for segment in segments)
+
+
+def risky_module_for(function_string: str | None = None, function: Any = None) -> str | None:
+	"""Name the risky module a path (or its resolved function) points at, or None."""
+	candidates: list[str] = []
+	if isinstance(function_string, str) and function_string:
+		candidates.append(function_string.split(".")[0])
+	defined_in = defining_module(function) if function is not None else None
+	if defined_in:
+		candidates.append(defined_in.split(".")[0])
+	for each in candidates:
+		if each in RISKY_MODULES:
+			return each
+	return None
+
+
+def describe_function_string(function_string: str | None) -> dict[str, Any] | None:
+	"""What the Task form should say about a path, from its text alone (nothing is imported).
+
+	Returns None when there is nothing to say.
+	"""
+	if not function_string:
+		return None
+	policy = current_policy()
+	notice: dict[str, Any] = {}
+	if policy.enforced and not (_is_dotted_path(function_string) and policy.allows(function_string)):
+		notice["blocked"] = True
+	risky = risky_module_for(function_string)
+	if risky and not policy.enforced:
+		notice["risky_module"] = risky
+	return notice or None
+
+
+def policy_status() -> dict[str, Any]:
+	"""Everything the BTU Configuration form shows about the allow-list."""
+	policy = current_policy()
+	scheduled_user = (
+		frappe.db.get_single_value(CONFIGURATION_DOCTYPE, "scheduled_task_user") or "Administrator"
+	)
+	rows = _task_rows()
+	return {
+		"enforced": policy.enforced,
+		"source": policy.source,
+		"prefixes": list(policy.prefixes),
+		"additional_prefixes": list(policy.additional_prefixes),
+		"additional_prefixes_outside_site_config": prefixes_outside(
+			policy.additional_prefixes, policy.prefixes
+		)
+		if policy.source == SOURCE_SITE_CONFIG
+		else [],
+		"built_in_prefixes": list(BUILT_IN_PREFIXES),
+		"problems": list(policy.problems),
+		"site_config_key": SITE_CONFIG_KEY,
+		"site_config_example": (
+			f"bench --site {frappe.local.site} set-config {SITE_CONFIG_KEY} '[\"myapp.tasks\"]' --parse"
+		),
+		"scheduled_task_user": scheduled_user,
+		"runs_as_administrator": scheduled_user == "Administrator",
+		"risky_tasks": [
+			{"task": name, "function_string": text, "module": risky_module_for(text)}
+			for name, text in rows
+			if risky_module_for(text)
+		][: MAX_TASKS_SHOWN * 2],
+	}
+
+
+def _task_rows() -> list[tuple[str, str]]:
+	"""(name, function_string) of every BTU Task that is not Cancelled."""
+	records = frappe.get_all(
+		"BTU Task", filters={"docstatus": ["<", 2]}, fields=["name", "function_string"], limit_page_length=0
+	)
+	return [(each["name"], each["function_string"] or "") for each in records]
+
+
+def suggest_prefixes(rows: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+	"""Group Tasks by package, to propose a starting allow-list.
+
+	``myapp.tasks.nightly.run`` becomes ``myapp.tasks``. Paths already covered by a built-in prefix are
+	left out. Risky ones are listed, and flagged, so the form can leave them unchecked.
+	"""
+	groups: dict[str, dict[str, Any]] = {}
+	for name, function_string in rows:
+		if not _is_dotted_path(function_string):
+			continue
+		if _matches_any(function_string, BUILT_IN_PREFIXES):
+			continue
+		module = function_string.rsplit(".", 1)[0]
+		prefix = ".".join(module.split(".")[:SUGGESTION_SEGMENTS])
+		group = groups.setdefault(
+			prefix, {"prefix": prefix, "count": 0, "tasks": [], "risky": risky_module_for(prefix) is not None}
+		)
+		group["count"] += 1
+		if len(group["tasks"]) < MAX_TASKS_SHOWN:
+			group["tasks"].append(name)
+	return sorted(groups.values(), key=lambda each: (-each["count"], each["prefix"]))
+
+
+def tasks_blocked_by(prefixes: Iterable[Any], rows: Iterable[tuple[str, str]]) -> list[dict[str, str]]:
+	"""The Tasks whose function path would be refused if ``prefixes`` were the table's rows.
+
+	On a site whose ``site_config.json`` sets a list, the Tasks that list refuses are included too.
+
+	A dry run on the text of each path only. Nothing is imported, so it does not catch a path whose
+	text passes but resolves to another module.
+	"""
+	normalized = tuple(each for each in (normalize_prefix(item) for item in prefixes) if each)
+	from_site_config = site_config_policy()
+	if from_site_config is not None:
+		# The table is only a second list on top of site_config.json, so test both together.
+		policy = replace(from_site_config, additional_prefixes=normalized)
+	else:
+		policy = TaskPolicy(normalized, SOURCE_CONFIGURATION)
+	return [
+		{"task": name, "function_string": function_string}
+		for name, function_string in rows
+		if not (_is_dotted_path(function_string) and policy.allows(function_string))
+	]
+
+
+def _parse_prefix_argument(prefixes: str | list[Any] | None) -> list[Any]:
+	"""Accept a JSON list, or one prefix per line or comma, from the form."""
+	if not prefixes:
+		return []
+	if isinstance(prefixes, list):
+		return prefixes
+	text = prefixes.strip()
+	if text.startswith(("[", "{")):
+		try:
+			parsed = json.loads(text)
+		except ValueError:
+			return []
+		return parsed if isinstance(parsed, list) else []
+	return [each for line in text.splitlines() for each in line.split(",")]
+
+
+@frappe.whitelist(methods=["POST"])
+def get_task_prefix_suggestions() -> list[dict[str, Any]]:
+	"""Propose allow-list prefixes from the Tasks that exist now. System Manager only."""
+	frappe.only_for("System Manager")
+	return suggest_prefixes(_task_rows())
+
+
+@frappe.whitelist(methods=["POST"])
+def preview_task_prefixes(prefixes: str | None = None) -> dict[str, Any]:
+	"""Dry run: which Tasks would be refused under ``prefixes``. System Manager only."""
+	frappe.only_for("System Manager")
+	parsed = _parse_prefix_argument(prefixes)
+	rows = _task_rows()
+	return {"blocked": tasks_blocked_by(parsed, rows), "total": len(rows)}

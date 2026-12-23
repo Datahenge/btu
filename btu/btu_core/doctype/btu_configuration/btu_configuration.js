@@ -12,6 +12,97 @@ frappe.ui.form.on('BTU Configuration', {
 		frm.events.add_button_delete_failed_jobs(frm);
 		frm.events.show_scheduler_status(frm);
 		frm.events.show_frappe_scheduler_warning(frm);
+		frm.events.show_task_policy(frm);
+	}
+
+	,show_task_policy: function (frm) {
+		// Security tab: say what limits which functions Tasks may call, and where that limit comes from.
+		const policy = (frm.doc.__onload || {}).btu_task_policy;
+		const field = frm.get_field('task_policy_html');
+		if (!policy || !field) {
+			return;
+		}
+		const esc = frappe.utils.escape_html;
+		const lines = [];
+		if (!policy.enforced) {
+			lines.push(`<div class="alert alert-warning"><b>${__('Unrestricted.')}</b> ` +
+				__('A Task can call any Python function on this server, and scheduled Tasks run as {0}. Anyone who can write a BTU Task can therefore run any code the worker can.', [esc(policy.scheduled_task_user)]) +
+				` ${__('To restrict it, use "Suggest from existing Tasks" below, or set {0} in site_config.json.', [`<code>${esc(policy.site_config_key)}</code>`])}</div>`);
+		} else if (policy.source === 'site_config') {
+			const extra = policy.additional_prefixes || [];
+			lines.push(`<div class="alert alert-info"><b>${__('Locked by site_config.json.')}</b> ` +
+				__('A System Manager cannot remove these: {0}. "btu" is always allowed.', [`<code>${esc(policy.prefixes.join(', ') || '-')}</code>`]) +
+				` ${extra.length
+					? __('The table below adds more restrictions: a function must also be under one of {0}.', [`<code>${esc(extra.join(', '))}</code>`])
+					: __('The table below can add more restrictions on top of them, but never remove any.')}</div>`);
+			const outside = policy.additional_prefixes_outside_site_config || [];
+			if (outside.length) {
+				lines.push(`<div class="alert alert-warning">${__('Not covered by the site_config.json list, so nothing under them can run: {0}', [`<code>${esc(outside.join(', '))}</code>`])}</div>`);
+			}
+		} else {
+			lines.push(`<div class="alert alert-info"><b>${__('Restricted by the table below.')}</b> ` +
+				__('Allowed prefixes: {0}. "btu" is always allowed.', [`<code>${esc(policy.prefixes.join(', '))}</code>`]) +
+				` ${__('A System Manager can edit this table. For a limit they cannot change, set {0} in site_config.json: {1}', [`<code>${esc(policy.site_config_key)}</code>`, `<code>${esc(policy.site_config_example)}</code>`])}</div>`);
+		}
+		for (const problem of policy.problems || []) {
+			lines.push(`<div class="alert alert-danger">${esc(problem)}</div>`);
+		}
+		if (policy.runs_as_administrator) {
+			lines.push(`<div class="alert alert-warning">${__('Scheduled Tasks run as Administrator. Create a dedicated, low-privilege user and choose it in "Run Scheduled Tasks As" (Misc tab).')}</div>`);
+		}
+		if (!policy.enforced && (policy.risky_tasks || []).length) {
+			const items = policy.risky_tasks.map((each) => `<li>${esc(each.task)}: <code>${esc(each.function_string)}</code></li>`).join('');
+			lines.push(`<div class="alert alert-warning">${__('These Tasks call functions that can run commands or change files:')}<ul>${items}</ul></div>`);
+		}
+		field.$wrapper.html(lines.join(''));
+	}
+
+	,btn_suggest_task_prefixes: function (frm) {
+		// Propose prefixes from the Tasks that exist, and preview what an allow-list would block.
+		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions').then((suggestions) => {
+			if (!suggestions.length) {
+				frappe.msgprint(__('No BTU Tasks outside the btu package were found, so there is nothing to suggest.'));
+				return;
+			}
+			const existing = (frm.doc.allowed_task_prefixes || []).map((row) => row.prefix);
+			const options = suggestions.map((each) => ({
+				label: `${each.prefix}  (${each.count} ${each.count == 1 ? __('Task') : __('Tasks')})${each.risky ? '  ' + __('RISKY: can run commands or change files') : ''}`,
+				value: each.prefix,
+				checked: !each.risky && !existing.includes(each.prefix),
+			}));
+			const chosen = (dialog) => (dialog.get_value('choices') || []).concat(existing);
+			const dialog = new frappe.ui.Dialog({
+				title: __('Suggested Allowed Prefixes'),
+				fields: [
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks. Risky entries start unchecked.')}</p>`},
+					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
+					{fieldtype: 'Button', fieldname: 'preview_button', label: __('Preview: which Tasks would be blocked?'), click: () => {
+						frappe.xcall('btu.btu_core.task_policy.preview_task_prefixes', {prefixes: JSON.stringify(chosen(dialog))}).then((result) => {
+							const esc = frappe.utils.escape_html;
+							const html = result.blocked.length
+								? `<p class="text-danger">${__('{0} of {1} Tasks would be blocked:', [result.blocked.length, result.total])}</p><ul>` +
+									result.blocked.map((each) => `<li>${esc(each.task)}: <code>${esc(each.function_string)}</code></li>`).join('') + '</ul>'
+								: `<p class="text-success">${__('No Task would be blocked ({0} checked). This checks the text of each path only.', [result.total])}</p>`;
+							dialog.get_field('preview').$wrapper.html(html);
+						});
+					}},
+					{fieldtype: 'HTML', fieldname: 'preview'},
+				],
+				primary_action_label: __('Add to table'),
+				primary_action: () => {
+					for (const prefix of dialog.get_value('choices') || []) {
+						if (!existing.includes(prefix)) {
+							frm.add_child('allowed_task_prefixes', {prefix: prefix});
+						}
+					}
+					frm.refresh_field('allowed_task_prefixes');
+					frm.dirty();
+					dialog.hide();
+					frappe.show_alert({message: __('Added. Review the table, then Save to turn the allow-list on.'), indicator: 'green'});
+				},
+			});
+			dialog.show();
+		});
 	}
 
 	,show_frappe_scheduler_warning: function (frm) {

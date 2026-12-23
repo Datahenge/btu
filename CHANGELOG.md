@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Allow-list for the functions Tasks can call.** A Task's function path is an import-and-call, so anyone who can write a Task chooses what code the workers run. A site can now limit Tasks to listed module prefixes, set in `site_config.json` (`btu_allowed_task_prefixes`, which a System Manager cannot change), in the new **Allowed Task Prefixes** table on BTU Configuration's **Security** tab, or in both. With both, a function must pass both lists, so the table can add more restrictions on top of `site_config.json` but never remove one. **It is off by default, so nothing changes until you set a list.** When it is on, BTU checks the path before importing anything, checks where the resolved function is really defined (so `myapp.tasks.os.system` is refused), and checks again in the worker, for Tasks saved before the list existed. `btu` is always allowed. **Suggest from existing Tasks** proposes a starting list from your Tasks and previews what it would block. Details: [Restricting which functions Tasks can call](https://btu.datahenge.com/using/task-allow-list/).
+- **Warnings while the list is off.** Saving a Task that calls a function from `os`, `subprocess`, `shutil`, `builtins` or similar shows a warning, the Task form shows a banner, and the Security tab lists such Tasks and suggests a dedicated user when scheduled Tasks run as Administrator. Nothing is blocked.
+
 ### Security
 
 - **The BTU Task and BTU Task Schedule buttons accept POST only.** **Run on Web Server**, **Run via RQ Worker**, **Unlock (revert to Draft)** and **Test Email** were callable with GET, which Frappe's CSRF check does not cover. The form buttons already send POST, so nothing changes for users.

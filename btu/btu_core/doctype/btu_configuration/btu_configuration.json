@@ -32,7 +32,12 @@
   "scheduled_task_user",
   "repeat_log_in_stdout",
   "sb_advanced_logging",
-  "create_in_progress_logs"
+  "create_in_progress_logs",
+  "security_tab",
+  "sb_task_policy",
+  "task_policy_html",
+  "btn_suggest_task_prefixes",
+  "allowed_task_prefixes"
  ],
  "fields": [
   {
@@ -188,6 +193,34 @@
    "fieldname": "environment_column",
    "fieldtype": "Column Break",
    "label": "Environment"
+  },
+  {
+   "fieldname": "security_tab",
+   "fieldtype": "Tab Break",
+   "label": "Security"
+  },
+  {
+   "fieldname": "sb_task_policy",
+   "fieldtype": "Section Break",
+   "label": "Task Function Allow-List"
+  },
+  {
+   "fieldname": "task_policy_html",
+   "fieldtype": "HTML",
+   "label": "Allow-List Status"
+  },
+  {
+   "fieldname": "btn_suggest_task_prefixes",
+   "fieldtype": "Button",
+   "label": "Suggest from existing Tasks",
+   "description": "Lists the packages your Tasks use now, and previews which Tasks an allow-list would block. Nothing changes until you save."
+  },
+  {
+   "fieldname": "allowed_task_prefixes",
+   "fieldtype": "Table",
+   "label": "Allowed Task Prefixes",
+   "options": "BTU Allowed Task Prefix",
+   "description": "Leave empty to allow any function (the default). If site_config.json sets btu_allowed_task_prefixes, a function must pass that list and this one: the table can add restrictions to it, never lift one."
   }
  ],
  "hide_toolbar": 1,

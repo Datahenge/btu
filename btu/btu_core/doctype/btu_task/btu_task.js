@@ -21,6 +21,26 @@ frappe.ui.form.on('BTU Task', {
 			frm.add_custom_button(__('Unlock (revert to Draft)'), () => frm.events._revert_to_draft(frm));
 		}
 		frm.events._show_active_run(frm);
+		frm.events._show_policy_notice(frm);
+	},
+
+	_show_policy_notice(frm) {
+		// The site may limit which functions Tasks can call (BTU Configuration > Security).
+		const notice = (frm.doc.__onload || {}).btu_task_policy_notice;
+		if (!notice) {
+			return;
+		}
+		if (notice.blocked) {
+			frm.dashboard.set_headline_alert(
+				__('This site restricts which functions Tasks may call, and this Task\'s function is not allowed. It cannot be saved or run until it is added to the allow-list (BTU Configuration, Security tab).'),
+				'red'
+			);
+		} else if (notice.risky_module) {
+			frm.dashboard.set_headline_alert(
+				__('This Task calls a function from "{0}", which can run commands or change files on the server.', [frappe.utils.escape_html(notice.risky_module)]),
+				'orange'
+			);
+		}
 	},
 
 	_show_active_run(frm) {
