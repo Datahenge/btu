@@ -74,7 +74,6 @@ RISKY_MODULES: frozenset[str] = frozenset(
 	}
 )
 
-SUGGESTION_SEGMENTS = 2  # "myapp.tasks.nightly.run" is suggested as "myapp.tasks"
 MAX_TASKS_SHOWN = 5
 
 
@@ -665,10 +664,15 @@ def _task_rows() -> list[tuple[str, str]]:
 
 
 def suggest_prefixes(rows: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
-	"""Group Tasks by package, to propose a starting allow-list.
+	"""Propose a starting allow-list: one entry per exact function that a Task calls.
 
-	``myapp.tasks.nightly.run`` becomes ``myapp.tasks``. Paths already covered by a built-in prefix are
-	left out. Risky ones are listed, and flagged, so the form can leave them unchecked.
+	Only the safest kind of entry is ever suggested. A module entry would also allow every function
+	added to that module later, so anyone who wants one adds it by hand in the table. Functions already
+	covered by a built-in prefix (``btu``) are left out. Risky ones are listed, and flagged, so the form
+	can leave them unticked.
+
+	Each suggestion is ``{prefix, count, tasks, risky}``: ``prefix`` is the exact function path, ``count``
+	how many Tasks call it, and ``tasks`` the first few of their names.
 	"""
 	groups: dict[str, dict[str, Any]] = {}
 	for name, function_string in rows:
@@ -676,22 +680,18 @@ def suggest_prefixes(rows: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
 			continue
 		if _matches_any(function_string, BUILT_IN_PREFIXES):
 			continue
-		module = function_string.rsplit(".", 1)[0]
-		prefix = ".".join(module.split(".")[:SUGGESTION_SEGMENTS])
 		group = groups.setdefault(
-			prefix,
+			function_string,
 			{
-				"prefix": prefix,
+				"prefix": function_string,
 				"count": 0,
 				"tasks": [],
-				"functions": [],
-				"risky": risky_module_for(prefix) is not None,
+				"risky": risky_module_for(function_string) is not None,
 			},
 		)
 		group["count"] += 1
 		if len(group["tasks"]) < MAX_TASKS_SHOWN:
 			group["tasks"].append(name)
-			group["functions"].append({"task": name, "function_string": function_string})
 	return sorted(groups.values(), key=lambda each: (-each["count"], each["prefix"]))
 
 

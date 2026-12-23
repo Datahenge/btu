@@ -41,8 +41,10 @@ it*, on whole names:
 | `myapp` | **Everything in the app**, now and in the future. | **Loosest.** |
 
 Allowing a module trusts everyone who will ever edit it. Allowing one function trusts only that
-function. The **Module/Function** column of the table tells you which you have entered. **Suggest from existing Tasks** proposes package-level entries, because that is easy; to
-tighten the list, replace an entry with the full path of each function your Tasks call.
+function. The **Module/Function** column of the table tells you which you have entered.
+
+**BTU only ever suggests exact functions.** The suggestion buttons never offer a module or a package.
+If you want to allow a whole module, you add it yourself, in the table, knowing what that means.
 
 BTU's own package, `btu`, is **always allowed**. A trailing `.` or `.*` on a prefix is ignored.
 
@@ -131,15 +133,17 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 ## Turning it on without breaking anything
 
 1. Open **BTU Configuration**, **Security** tab.
-2. In the summary table, in the **Suggestions** column of the table row, choose **Suggest from existing Tasks**. BTU groups your Tasks by package and says which Tasks use
-   each one and what they call, for example *"Used by 1 BTU Task: BTU-000000045 calls `os.getcwd`"*.
-   Entries that give Tasks operating-system access (such as `os` or `subprocess`) start **unticked**.
-3. Choose **Preview** to see which Tasks the list would block. It checks the text of each path only.
-4. Choose **Add to table**, review the rows, and **Save**.
+2. In the summary table, in the **Suggestions** column of the table row, choose **Suggest from existing
+   Tasks**. BTU lists **each exact function** your Tasks call, and which Tasks call it, for example
+   **`os.getcwd`**, *"Used by 1 BTU Task: BTU-000000045"*. Functions that give Tasks operating-system
+   access (such as `os` or `subprocess`) start **unticked**.
+3. Choose **Preview**, beside **Add to table**, to see which Tasks the list would block. It checks the
+   text of each path only.
+4. Choose **Add to table**, review the rows, and **Save**. Each row is an exact function.
 
 The suggestion starts from what your Tasks use today, so turning the list on does not stop them. It is
-a starting point, not a safety review: it proposes whole packages, and *every* package you allow can
-run code. [Tighten it](#how-exact-should-an-entry-be) by listing exact functions where you can.
+a starting point, not a safety review: *every* function you allow can run code, so look at each one.
+It proposes only exact functions; to allow a whole module, add it yourself in the table.
 
 Other apps that create Tasks through BTU's API (for example one-shot Tasks) are held to the list too,
 so their packages need to be on it.

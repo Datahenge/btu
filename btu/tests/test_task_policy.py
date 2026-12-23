@@ -668,10 +668,12 @@ class TestDescribeFunctionString(unittest.TestCase):
 
 
 class TestSuggestPrefixes(unittest.TestCase):
+	"""Suggestions lean toward safety: one entry per exact function, never a whole module or package."""
+
 	ROWS: ClassVar[list[tuple[str, str]]] = [
 		("T1", "myapp.tasks.nightly.run"),
 		("T2", "myapp.tasks.weekly.run"),
-		("T3", "myapp.tasks.run"),
+		("T3", "myapp.tasks.nightly.run"),
 		("T4", "other.jobs.sync.go"),
 		("T5", "btu.diagnostics.smoke.ping_with_wait"),
 		("T6", "os.system"),
@@ -683,27 +685,43 @@ class TestSuggestPrefixes(unittest.TestCase):
 	def setUp(self) -> None:
 		self.result = {each["prefix"]: each for each in task_policy.suggest_prefixes(self.ROWS)}
 
-	def test_paths_are_grouped_by_their_first_two_module_segments(self) -> None:
-		self.assertEqual(self.result["myapp.tasks"]["count"], 3)
-		self.assertEqual(self.result["other.jobs"]["count"], 1)
+	def test_every_suggestion_is_an_exact_function_path_that_a_task_really_calls(self) -> None:
+		called = {function for _, function in self.ROWS}
+		self.assertTrue(self.result)
+		for prefix in self.result:
+			with self.subTest(prefix=prefix):
+				self.assertIn(prefix, called)
 
-	def test_a_one_segment_module_is_suggested_as_it_is(self) -> None:
-		self.assertEqual(self.result["single"]["count"], 1)
+	def test_a_package_or_module_is_never_suggested(self) -> None:
+		for module in ("myapp", "myapp.tasks", "myapp.tasks.nightly", "other", "other.jobs", "os", "single"):
+			with self.subTest(module=module):
+				self.assertNotIn(module, self.result)
+
+	def test_two_functions_in_one_module_are_two_suggestions(self) -> None:
+		self.assertIn("myapp.tasks.nightly.run", self.result)
+		self.assertIn("myapp.tasks.weekly.run", self.result)
+
+	def test_tasks_calling_the_same_function_share_one_suggestion(self) -> None:
+		group = self.result["myapp.tasks.nightly.run"]
+		self.assertEqual(group["count"], 2)
+		self.assertEqual(group["tasks"], ["T1", "T3"])
+		self.assertEqual(self.result["myapp.tasks.weekly.run"]["count"], 1)
 
 	def test_the_btu_package_is_left_out(self) -> None:
-		self.assertNotIn("btu", self.result)
-		self.assertNotIn("btu.diagnostics", self.result)
+		self.assertNotIn("btu.diagnostics.smoke.ping_with_wait", self.result)
 
 	def test_unparseable_paths_are_skipped(self) -> None:
 		self.assertEqual(sum(each["count"] for each in self.result.values()), 6)
+		self.assertNotIn("garbage", self.result)
+		self.assertNotIn("", self.result)
 
-	def test_risky_groups_are_flagged(self) -> None:
-		self.assertTrue(self.result["os"]["risky"])
-		self.assertFalse(self.result["myapp.tasks"]["risky"])
+	def test_risky_functions_are_flagged(self) -> None:
+		self.assertTrue(self.result["os.system"]["risky"])
+		self.assertFalse(self.result["myapp.tasks.nightly.run"]["risky"])
 
 	def test_most_used_first_then_alphabetical(self) -> None:
 		order = [each["prefix"] for each in task_policy.suggest_prefixes(self.ROWS)]
-		self.assertEqual(order[0], "myapp.tasks")
+		self.assertEqual(order[0], "myapp.tasks.nightly.run")
 		self.assertEqual(order[1:], sorted(order[1:]))
 
 	def test_task_names_are_sampled_not_unbounded(self) -> None:
@@ -712,26 +730,30 @@ class TestSuggestPrefixes(unittest.TestCase):
 		self.assertEqual(group["count"], 20)
 		self.assertEqual(len(group["tasks"]), task_policy.MAX_TASKS_SHOWN)
 
-	def test_each_group_says_which_function_each_sampled_task_calls(self) -> None:
-		group = self.result["myapp.tasks"]
-		self.assertEqual(
-			group["functions"],
-			[
-				{"task": "T1", "function_string": "myapp.tasks.nightly.run"},
-				{"task": "T2", "function_string": "myapp.tasks.weekly.run"},
-				{"task": "T3", "function_string": "myapp.tasks.run"},
-			],
-		)
-		self.assertEqual(self.result["os"]["functions"], [{"task": "T6", "function_string": "os.system"}])
-
-	def test_the_function_sample_is_bounded_like_the_task_sample(self) -> None:
-		rows = [(f"T{i}", f"myapp.tasks.f{i}") for i in range(20)]
-		group = task_policy.suggest_prefixes(rows)[0]
-		self.assertEqual(len(group["functions"]), task_policy.MAX_TASKS_SHOWN)
-		self.assertEqual([each["task"] for each in group["functions"]], group["tasks"])
+	def test_a_suggestion_carries_only_what_the_dialog_needs(self) -> None:
+		self.assertEqual(set(self.result["os.system"]), {"prefix", "count", "tasks", "risky"})
 
 	def test_no_tasks_means_no_suggestions(self) -> None:
 		self.assertEqual(task_policy.suggest_prefixes([]), [])
+
+	def test_the_suggested_entries_allow_exactly_what_the_tasks_call_and_nothing_nearby(self) -> None:
+		"""Putting every suggestion on the list lets today's Tasks run, and refuses their neighbours."""
+		policy = TaskPolicy(tuple(self.result), SOURCE_CONFIGURATION)
+		for _, function in self.ROWS:
+			if _is_a_real_path(function):
+				self.assertTrue(policy.allows(function), function)
+		for neighbour in (
+			"myapp.tasks.nightly.other",
+			"myapp.tasks.daily.run",
+			"other.jobs.sync.stop",
+			"os.getcwd",
+		):
+			with self.subTest(neighbour=neighbour):
+				self.assertFalse(policy.allows(neighbour))
+
+
+def _is_a_real_path(text: str) -> bool:
+	return task_policy._is_dotted_path(text) and not text.startswith("btu.")
 
 
 class TestTasksBlockedBy(unittest.TestCase):
@@ -820,7 +842,7 @@ class TestWhitelistedApi(unittest.TestCase):
 			mock.patch.object(task_policy, "_task_rows", return_value=[("T1", "myapp.tasks.run")]),
 		):
 			result = _plain(task_policy.get_task_prefix_suggestions)()
-		self.assertEqual([each["prefix"] for each in result], ["myapp.tasks"])
+		self.assertEqual([each["prefix"] for each in result], ["myapp.tasks.run"])
 
 	def test_preview_reports_blocked_tasks_and_the_total(self) -> None:
 		rows = [("T1", "myapp.tasks.run"), ("T2", "other.go.x")]
@@ -2189,17 +2211,19 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		table = script[start : script.index("\n}\n", start)]
 		self.assertNotIn("<b>", table)
 
-	def test_suggestions_are_described_by_task_and_function_and_not_labelled_risky(self) -> None:
+	def test_suggestions_name_the_function_and_the_tasks_that_call_it(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
 		self.assertNotIn("RISKY", script)
-		self.assertEqual(
-			script.count("label: btuDescribeSuggestion(each)"), 2
-		)  # both dialogs share one label builder
-		self.assertIn("Used by 1 BTU Task", script)
-		self.assertIn("calls <code>", script)
-		self.assertIn("and {0} more", script)
+		self.assertEqual(script.count("label: btuDescribeSuggestion(each)"), 2)  # both dialogs share it
+		start = script.index("function btuDescribeSuggestion")
+		body = script[start : script.index("\n}\n", start)]
+		self.assertIn("<b>${esc(each.prefix)}</b>", body)  # the function is the title
+		self.assertIn("Used by 1 BTU Task", body)
+		self.assertIn("Used by {0} BTU Tasks", body)
+		self.assertIn("and {0} more", body)
+		self.assertNotIn("calls", body)  # the function is already the title, so no "calls <code>..."
 
 	def test_every_value_in_a_suggestion_label_is_escaped(self) -> None:
 		"""MultiCheck inserts the label as HTML, so each piece taken from the server must go through esc()."""
@@ -2208,15 +2232,36 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		)
 		start = script.index("function btuDescribeSuggestion")
 		body = script[start : script.index("\n}\n", start)]
-		for expression in ("esc(use.task)", "esc(use.function_string)", "esc(each.prefix)"):
+		for expression in (".map(esc)", "esc(each.prefix)"):
 			self.assertIn(expression, body)
 		self.assertNotIn("${each.prefix}", body.replace("esc(each.prefix)", ""))
+		self.assertNotIn("${each.tasks", body)
 
-	def test_both_dialogs_tell_the_reader_that_exact_function_paths_are_tighter(self) -> None:
+	def test_the_dialogs_only_ever_offer_exact_functions_and_say_so_briefly(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
-		self.assertEqual(script.count("including ones added later"), 2)
+		self.assertNotIn("A package covers every function", script)  # struck from both dialogs
+		self.assertNotIn("including ones added later", script)
+		self.assertIn(
+			"Built from the function paths of your existing Tasks, one exact function each.<br>", script
+		)
+		self.assertIn(
+			"Built from the function paths of your existing Tasks.<br>Entries that give Tasks", script
+		)
+		self.assertIn("start unticked", script)
+
+	def test_the_table_dialog_has_preview_beside_add_to_table_in_the_footer(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("show_table_suggestion: function")
+		body = script[start : script.index("\n\n\t,", start)]
+		self.assertIn("primary_action_label: __('Add to table')", body)
+		self.assertIn("secondary_action_label: __('Preview')", body)
+		self.assertIn("secondary_action: preview", body)
+		self.assertNotIn("preview_button", body)  # no longer a Button field in the body of the dialog
+		self.assertNotIn("Preview: which Tasks would be blocked?", body)
 
 	def test_the_docs_explain_how_exact_an_entry_should_be(self) -> None:
 		page = REPOSITORY_ROOT / "docs/using/task-allow-list.md"
@@ -2225,7 +2270,8 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		text = page.read_text(encoding="utf-8")
 		self.assertIn("### How exact should an entry be?", text)
 		self.assertIn("Exactly one function", text)
-		self.assertIn("including ones added later", text)
+		self.assertIn("including ones added later", text)  # why a module entry is the looser choice
+		self.assertIn("only ever suggests exact functions", text)
 		self.assertNotIn("fails safe", text)  # it fails closed; how safe it is depends on the entries
 
 	def test_the_file_name_is_shown_as_a_file_in_the_site_config_dialog(self) -> None:
