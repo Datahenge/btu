@@ -20,7 +20,7 @@ A path is allowed only if it passes two checks (:func:`enforce_function_string` 
 imported. The second matches the module where the resolved function is defined, because a path like
 ``myapp.tasks.os.system`` starts with an allowed prefix yet resolves to ``os.system``.
 
-BTU's own package (``btu``) is always allowed.
+A few of BTU's own functions (its sample, smoke-test, report and Run Later Tasks) are always allowed.
 """
 
 # Copyright (c) 2021-2026, Datahenge LLC and contributors
@@ -47,8 +47,15 @@ SOURCE_SITE_CONFIG = "site_config"
 SOURCE_CONFIGURATION = "btu_configuration"
 SOURCE_NONE = "none"
 
-# BTU's own code is trusted by definition, and the Create Ping Task button needs it.
-BUILT_IN_PREFIXES: tuple[str, ...] = ("btu",)
+# What BTU's own Tasks and samples use, and nothing more. This is deliberately NOT all of ``btu``:
+# some functions in it take a function path as an argument and call it (``btu.btu_api.execute_job``
+# calls whatever it is given), so allowing the whole package would let a Task name any function at all.
+BUILT_IN_PREFIXES: tuple[str, ...] = (
+	"btu.diagnostics.smoke",  # ping_with_wait, ping_now: the Create Ping Task button, the docs' first Task
+	"btu.samples",  # the sample Tasks
+	"btu.btu_core.auto_report.run_btu_report",  # Auto Report
+	"btu.btu_core.run_later.poll_for_ready_work",  # the Run Later poller
+)
 
 # Modules whose functions run commands, touch the file system or load code. A Task that targets one
 # gets a warning (never a block) while the site is unrestricted. ``posix`` and ``nt`` are where
@@ -187,6 +194,16 @@ def configuration_prefixes() -> tuple[str, ...]:
 	return tuple(prefixes)
 
 
+def configuration_unusable_rows() -> int:
+	"""How many table rows have text in them that is not a module path (a blank row does not count)."""
+	document = frappe.get_cached_doc(CONFIGURATION_DOCTYPE)
+	return sum(
+		1
+		for row in document.get(CONFIGURATION_TABLE_FIELD) or []
+		if str(row.get("prefix") or "").strip() and normalize_prefix(row.get("prefix")) is None
+	)
+
+
 def site_config_policy() -> TaskPolicy | None:
 	"""The list from ``site_config.json`` alone, or None when that key is not in use."""
 	return _parse_site_config_value(frappe.conf.get(SITE_CONFIG_KEY))
@@ -205,6 +222,14 @@ def current_policy() -> TaskPolicy:
 		return replace(from_site_config, additional_prefixes=prefixes)
 	if prefixes:
 		return TaskPolicy(prefixes, SOURCE_CONFIGURATION)
+	if configuration_unusable_rows():
+		# Rows that are not module paths (written around the form's own checks) must not switch the
+		# list off: with nothing usable, allow only BTU's own functions.
+		return TaskPolicy(
+			(),
+			SOURCE_CONFIGURATION,
+			("The Allowed Task Prefixes table has rows that are not module paths, so none is used.",),
+		)
 	return TaskPolicy((), SOURCE_NONE)
 
 
@@ -227,16 +252,22 @@ def prefixes_outside(candidates: Iterable[str], base_prefixes: Iterable[str]) ->
 
 
 def _violation_message(function_string: str, policy: TaskPolicy, detail: str = "") -> str:
+	"""The text of a refusal. It names user-supplied text, so that is escaped: it can end up in a page."""
 	where = "site_config.json" if policy.source == SOURCE_SITE_CONFIG else "BTU Configuration"
 	listed = ", ".join(policy.prefixes) or "none"
 	message = (
-		f"Function '{function_string}' is not on this site's allow-list of Task functions "
+		f"Function '{_escaped(function_string)}' is not on this site's allow-list of Task functions "
 		f"(from {where}; allowed prefixes: {listed}"
 	)
 	if policy.additional_prefixes:
 		message += f"; BTU Configuration also requires: {', '.join(policy.additional_prefixes)}"
-	message += "; 'btu' is always allowed)."
+	message += "; BTU's own sample and diagnostic functions are always allowed)."
 	return f"{message} {detail}".strip()
+
+
+def throw_for_user(error: TaskPolicyViolation) -> None:
+	"""Show a refusal in the Desk. A bare PermissionError reaches the browser as a generic error."""
+	frappe.throw(str(error), TaskPolicyViolation, title="Not on the allow-list")
 
 
 def enforce_function_string(function_string: str | None, policy: TaskPolicy | None = None) -> None:
@@ -274,7 +305,7 @@ def enforce_callable(function_string: str, function: Any, policy: TaskPolicy | N
 	if not policy.allows(full_name):
 		raise TaskPolicyViolation(
 			_violation_message(
-				function_string, policy, f"It resolves to '{full_name}', which is not on the list."
+				function_string, policy, f"It resolves to '{_escaped(full_name)}', which is not on the list."
 			)
 		)
 
@@ -311,20 +342,19 @@ KIND_FUNCTION_OR_CLASS = "Function or class"
 KIND_NOT_FOUND = "Not found"
 
 
-def classify_entry(path: str) -> str:
-	"""What a list entry names: a Module, a Function, a Class, a Method, or nothing that is installed.
+def _locate(path: str) -> tuple[Any, list[str]]:
+	"""Find ``path`` on disk without importing anything.
 
-	Worked out **without running any code**. The module is located on disk, never imported, and where
-	its source is available it is read with ``ast`` and not executed. When the source cannot say (a
-	compiled module, or a name brought in with ``import *``) the answer is ``Function or class``.
+	Returns ``(spec, left_over)``: the spec of the deepest module that exists, and the names after it
+	(functions, classes, methods). ``spec`` is None when not even the top-level module is installed.
 	"""
 	segments = path.split(".")
 	try:
 		spec = importlib.util.find_spec(segments[0])
 	except ImportError, ValueError, AttributeError:
-		return KIND_NOT_FOUND
+		return None, segments
 	if spec is None:
-		return KIND_NOT_FOUND
+		return None, segments
 	index = 1
 	while index < len(segments) and spec.submodule_search_locations is not None:
 		child = importlib.machinery.PathFinder.find_spec(
@@ -334,7 +364,31 @@ def classify_entry(path: str) -> str:
 			break
 		spec = child
 		index += 1
-	remaining = segments[index:]
+	return spec, segments[index:]
+
+
+def _read_tree(spec: Any) -> ast.Module | None:
+	"""The parsed source of a module, or None when there is no readable Python source. Runs nothing."""
+	origin = getattr(spec, "origin", None)
+	if not isinstance(origin, str) or not origin.endswith(".py"):
+		return None
+	try:
+		with open(origin, encoding="utf-8") as source:
+			return ast.parse(source.read())
+	except OSError, SyntaxError, UnicodeDecodeError, ValueError, RecursionError:
+		return None
+
+
+def classify_entry(path: str) -> str:
+	"""What a list entry names: a Module, a Function, a Class, a Method, or nothing that is installed.
+
+	Worked out **without running any code**. The module is located on disk, never imported, and where
+	its source is available it is read with ``ast`` and not executed. When the source cannot say (a
+	compiled module, or a name brought in with ``import *``) the answer is ``Function or class``.
+	"""
+	spec, remaining = _locate(path)
+	if spec is None:
+		return KIND_NOT_FOUND
 	if not remaining:
 		return KIND_MODULE
 	return _kind_of_name_in(spec, remaining)
@@ -342,14 +396,9 @@ def classify_entry(path: str) -> str:
 
 def _kind_of_name_in(spec: Any, remaining: list[str]) -> str:
 	"""The kind of ``remaining[0]`` (and anything after it) inside the module ``spec`` describes."""
-	origin = getattr(spec, "origin", None)
-	if not isinstance(origin, str) or not origin.endswith(".py"):
-		return KIND_FUNCTION_OR_CLASS  # built-in or compiled: there is no source to read
-	try:
-		with open(origin, encoding="utf-8") as source:
-			tree = ast.parse(source.read())
-	except OSError, SyntaxError, UnicodeDecodeError, ValueError, RecursionError:
-		return KIND_FUNCTION_OR_CLASS
+	tree = _read_tree(spec)
+	if tree is None:
+		return KIND_FUNCTION_OR_CLASS  # built-in or compiled, or source that cannot be read
 	names, cannot_tell = _top_level_names(tree.body)
 	kind = names.get(remaining[0])
 	if kind is None:
@@ -401,6 +450,72 @@ def _top_level_names(statements: list[ast.stmt]) -> tuple[dict[str, str], bool]:
 	return names, cannot_tell
 
 
+MAX_RESOLVE_HOPS = 5  # how many "from x import y" re-exports resolve_definition will follow
+
+
+def _binding_nodes(statements: list[ast.stmt]) -> dict[str, tuple[ast.stmt, ast.alias | None]]:
+	"""name -> (the statement that binds it, and its alias for an ``import``), at a module's top level."""
+	found: dict[str, tuple[ast.stmt, ast.alias | None]] = {}
+	for node in statements:
+		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+			found.setdefault(node.name, (node, None))
+		elif isinstance(node, ast.ImportFrom):
+			for alias in node.names:
+				if alias.name != "*":
+					found.setdefault(alias.asname or alias.name, (node, alias))
+		elif isinstance(node, (ast.If, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
+			for name, binding in _binding_nodes(node.body + getattr(node, "orelse", [])).items():
+				found.setdefault(name, binding)
+		elif isinstance(node, ast.Try):
+			blocks = node.body + node.orelse + node.finalbody
+			for handler in node.handlers:
+				blocks = blocks + handler.body
+			for name, binding in _binding_nodes(blocks).items():
+				found.setdefault(name, binding)
+	return found
+
+
+def _import_from_target(spec: Any, node: ast.ImportFrom) -> str | None:
+	"""The dotted module a ``from ... import`` names, resolving a leading dot against the module's package."""
+	if node.level == 0:
+		return node.module
+	package = spec.name if spec.submodule_search_locations is not None else spec.name.rpartition(".")[0]
+	parts = package.split(".") if package else []
+	keep = len(parts) - (node.level - 1)
+	if keep < 1:
+		return None
+	base = ".".join(parts[:keep])
+	return f"{base}.{node.module}" if node.module else base
+
+
+def resolve_definition(path: str, _hops: int = 0) -> str:
+	"""Where the function ``path`` names is really defined, by reading source: nothing is imported or run.
+
+	A path can be a re-export: ``myapp.tasks.nightly`` where ``myapp/tasks/__init__.py`` does
+	``from .impl import nightly``. The allow-list judges the function by where it is defined
+	(``myapp.tasks.impl.nightly``), so that is the name to suggest and to preview with. When the
+	answer cannot be found by reading (a compiled module, ``import *``, anything unusual), ``path`` is
+	returned as it was.
+	"""
+	if _hops >= MAX_RESOLVE_HOPS or not _is_dotted_path(path):
+		return path
+	spec, remaining = _locate(path)
+	if spec is None or not remaining:
+		return path
+	tree = _read_tree(spec)
+	if tree is None:
+		return path
+	binding = _binding_nodes(tree.body).get(remaining[0])
+	if binding is None:
+		return path
+	node, alias = binding
+	if isinstance(node, ast.ImportFrom) and alias is not None:
+		target = _import_from_target(spec, node)
+		if target:
+			return resolve_definition(".".join([target, alias.name, *remaining[1:]]), _hops + 1)
+	return path  # defined right here (or not something we can follow)
+
+
 def _is_dotted_path(text: str) -> bool:
 	segments = text.split(".")
 	return len(segments) >= 2 and all(segment.isidentifier() for segment in segments)
@@ -418,6 +533,18 @@ def risky_module_for(function_string: str | None = None, function: Any = None) -
 		if each in RISKY_MODULES:
 			return each
 	return None
+
+
+# Functions that call whatever function path they are handed. An allow-list entry that covers one
+# allows every function there is, so such an entry is as risky as ``os``.
+DISPATCHERS: tuple[str, ...] = ("btu.btu_api.execute_job",)
+
+
+def is_risky_entry(entry: str | None) -> bool:
+	"""True when allowing ``entry`` would give Tasks operating-system access, or let them name any function."""
+	if not isinstance(entry, str):
+		return False
+	return risky_module_for(entry) is not None or any(_matches_any(each, (entry,)) for each in DISPATCHERS)
 
 
 def describe_function_string(function_string: str | None) -> dict[str, Any] | None:
@@ -529,7 +656,7 @@ def _warnings(
 				"here.",
 			}
 		)
-	risky = [(name, text) for name, text in rows if risky_module_for(text)]
+	risky = [(name, text) for name, text in rows if is_risky_entry(text) or risky_module_for(text)]
 	if risky and not policy.enforced:
 		shown = "".join(
 			f"<li>{_escaped(name)}: {_code(text)}</li>" for name, text in risky[: MAX_TASKS_SHOWN * 2]
@@ -577,7 +704,7 @@ def _warnings(
 		)
 	allowed_risky = list(
 		dict.fromkeys(
-			each for each in (*policy.prefixes, *policy.additional_prefixes) if risky_module_for(each)
+			each for each in (*policy.prefixes, *policy.additional_prefixes) if is_risky_entry(each)
 		)
 	)
 	if allowed_risky:
@@ -685,11 +812,23 @@ def policy_status() -> dict[str, Any]:
 
 
 def _task_rows() -> list[tuple[str, str]]:
-	"""(name, function_string) of every BTU Task that is not Cancelled."""
+	"""(name, where its function is really defined) of every BTU Task that is not Cancelled.
+
+	The path a Task stores can be a re-export (``myapp.tasks.nightly``, imported from
+	``myapp.tasks.impl``). The allow-list judges the real function, so suggestions, previews and the
+	blocked-Task warning must use that name too. It is found by reading source: nothing is imported.
+	"""
 	records = frappe.get_all(
 		"BTU Task", filters={"docstatus": ["<", 2]}, fields=["name", "function_string"], limit_page_length=0
 	)
-	return [(each["name"], each["function_string"] or "") for each in records]
+	cache: dict[str, str] = {}
+	rows: list[tuple[str, str]] = []
+	for each in records:
+		text = each["function_string"] or ""
+		if text not in cache:  # setdefault would look it up every time; this looks each path up once
+			cache[text] = resolve_definition(text)
+		rows.append((each["name"], cache[text]))
+	return rows
 
 
 def suggest_prefixes(rows: Iterable[tuple[str, str]], exclude: Iterable[Any] = ()) -> list[dict[str, Any]]:
@@ -717,7 +856,7 @@ def suggest_prefixes(rows: Iterable[tuple[str, str]], exclude: Iterable[Any] = (
 				"prefix": function_string,
 				"count": 0,
 				"tasks": [],
-				"risky": risky_module_for(function_string) is not None,
+				"risky": is_risky_entry(function_string),
 			},
 		)
 		group["count"] += 1
@@ -739,6 +878,8 @@ def tasks_blocked_by(prefixes: Iterable[Any], rows: Iterable[tuple[str, str]]) -
 	if from_site_config is not None:
 		# The table is only a second list on top of site_config.json, so test both together.
 		policy = replace(from_site_config, additional_prefixes=normalized)
+	elif not normalized:
+		return []  # an empty table with no site_config.json list means the allow-list is off
 	else:
 		policy = TaskPolicy(normalized, SOURCE_CONFIGURATION)
 	return [

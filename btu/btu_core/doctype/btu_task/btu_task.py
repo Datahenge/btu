@@ -101,11 +101,16 @@ class BTUTask(Document):
 	def _callable_function(self) -> Callable[..., Any]:
 		"""Return the callable function associated with this BTU Task."""
 		policy = task_policy.current_policy()
-		task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
-		result = getattr(self._imported_module(), self._function_name())
-		if not callable(result):
-			raise RuntimeError(f"The function string '{self.function_string}' is not a callable function.")
-		task_policy.enforce_callable(self.function_string, result, policy)
+		try:
+			task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
+			result = getattr(self._imported_module(), self._function_name())
+			if not callable(result):
+				raise RuntimeError(
+					f"The function string '{self.function_string}' is not a callable function."
+				)
+			task_policy.enforce_callable(self.function_string, result, policy)
+		except task_policy.TaskPolicyViolation as error:
+			task_policy.throw_for_user(error)  # shown in the Desk, not a bare 403
 		return result
 
 	def onload(self) -> None:
@@ -116,9 +121,12 @@ class BTUTask(Document):
 	def validate(self, debug: bool = False) -> None:
 		"""Validate that the configured Python function exists, and that the site's allow-list permits it."""
 		policy = task_policy.current_policy()
-		task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
-		FunctionPathString(self.function_string, debug).validate()
-		self._check_function_against_policy(policy)
+		try:
+			task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
+			FunctionPathString(self.function_string, debug).validate()
+			self._check_function_against_policy(policy)
+		except task_policy.TaskPolicyViolation as error:
+			task_policy.throw_for_user(error)  # shown in the Desk, not a bare 403
 		validate_rq_queue_name(self.queue_name)
 
 		# TODO: Ensure function is an instance of btu.TaskWrapper()

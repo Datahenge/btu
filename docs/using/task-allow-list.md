@@ -8,8 +8,8 @@ optional setting that changes this: once it is on, Tasks can call **only** the m
     - **It is off by default.** Until you set a list, nothing changes. Upgrading does not turn it on.
     - **It is an *allow*-list, not a block-list.** You list what is *permitted*. BTU does not keep a
       list of "dangerous" modules to reject, so new or unknown code is blocked until you add it.
-    - **When it is on, BTU Tasks can call only** functions under `btu` (always allowed) and the
-      entries you list. This is checked when a Task is **saved**, and again **every time it runs**.
+    - **When it is on, BTU Tasks can call only** BTU's own sample and diagnostic functions (always
+      allowed) and the entries you list. This is checked when a Task is **saved**, and again **every time it runs**.
     - **How safe it is depends on how exact your entries are.** An entry can name *one function*, or a
       *whole module* that may grow later. [Be as exact as you can](#how-exact-should-an-entry-be).
     - **There are two places to set the list**: `site_config.json` (**no one can change it from the
@@ -46,7 +46,14 @@ function. The **Module/Function** column of the table tells you which you have e
 **BTU only ever suggests exact functions.** The suggestion buttons never offer a module or a package.
 If you want to allow a whole module, you add it yourself, in the table, knowing what that means.
 
-BTU's own package, `btu`, is **always allowed**. A trailing `.` or `.*` on a prefix is ignored.
+A few of BTU's own functions are **always allowed**, because BTU's own Tasks use them: the smoke-test
+Tasks (`btu.diagnostics.smoke`), the samples (`btu.samples`), the Auto Report runner
+(`btu.btu_core.auto_report.run_btu_report`) and the Run Later poller
+(`btu.btu_core.run_later.poll_for_ready_work`). The summary table lists them.
+
+**The rest of `btu` is not allowed**, and `btu` is not a safe entry to add: some of its functions call
+whatever function they are handed (`btu.btu_api.execute_job`), so allowing the whole package would allow
+everything. BTU warns you if you list one. A trailing `.` or `.*` on an entry is ignored.
 
 When a list is in force, BTU checks **twice**:
 
@@ -71,8 +78,10 @@ The checks run when a Task is **saved**, when it is run from the **web server**,
 
 ### How to block everything except BTU
 
-Set the list to just `btu`: `["btu"]`. An *empty* list means "off", so to block everything you must
-list `btu` explicitly.
+Set the list to one of BTU's own built-in entries, for example `["btu.diagnostics.smoke"]`. It is allowed
+anyway, so it adds nothing, but it turns the list **on**, and everything else is blocked. (An *empty*
+list means "off", so to block everything you need one entry.) Do not use `btu` for this: it would allow
+every function in BTU's package.
 
 ### The Module/Function column
 
@@ -180,7 +189,7 @@ does.
 | **Scheduled Tasks run as Administrator** | *Run Scheduled Tasks As* is Administrator or blank. | [Use a dedicated user](#run-scheduled-tasks-as-a-dedicated-user). |
 | **N Tasks call functions that can run commands or change files** | The list is off, and a Task calls `os`, `subprocess`, `shutil`, `builtins` or a similar module. Listed by name. | Review them. They are blocked once a list is on, unless you allow them. |
 | *(red)* **N Tasks are blocked by the allow-list and cannot be saved or run** | A list is on, and an existing Task calls a function it does not allow. Listed by name, with the function. | Add each function to the table, or change the Task. |
-| **`os` is on the allow-list** (or another risky module) | A listed entry gives Tasks operating-system, file or import access. | Keep it only if you intend that. |
+| **`os` is on the allow-list** (or another risky module, or `btu`) | A listed entry gives Tasks operating-system, file or import access, or lets them name any function. | Keep it only if you intend that. |
 | *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |
 | **Table rows not covered by `site_config.json`** | A row sits outside the `site_config.json` list. | Remove the row. Nothing under it can run. |
 

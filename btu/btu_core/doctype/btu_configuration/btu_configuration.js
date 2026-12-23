@@ -120,7 +120,7 @@ frappe.ui.form.on('BTU Configuration', {
 	,show_site_config_suggestion: function (frm) {
 		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions').then((suggestions) => {
 			if (!suggestions.length) {
-				frappe.msgprint(__('No BTU Tasks outside the btu package were found, so there is nothing to suggest. "btu" is always allowed and need not be listed.'));
+				frappe.msgprint(__('No BTU Tasks need anything beyond BTU\'s own functions, so there is nothing to suggest.'));
 				return;
 			}
 			const esc = frappe.utils.escape_html;
@@ -135,7 +135,7 @@ frappe.ui.form.on('BTU Configuration', {
 				title: __('Suggested site_config.json List'),
 				size: 'large',
 				fields: [
-					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in {0} on the server. Built from the function paths of your existing Tasks, one exact function each.<br>Entries that give Tasks operating-system access (such as os or subprocess) start unticked. "btu" is always allowed and need not be listed.', ['<b><code>site_config.json</code></b>'])}</p>` +
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in {0} on the server. Built from the function paths of your existing Tasks, one exact function each.<br>Entries that give Tasks operating-system access (such as os or subprocess) start unticked. BTU\'s own sample and diagnostic functions are always allowed and need not be listed.', ['<b><code>site_config.json</code></b>'])}</p>` +
 						(current.length ? `<p class="text-warning">${__('{0} already sets: {1}. Running the command replaces it.', ['<b><code>site_config.json</code></b>', `<code>${esc(current.join(', '))}</code>`])}</p>` : '')},
 					{fieldtype: 'MultiCheck', fieldname: 'choices', options: options, columns: 1},
 					{fieldtype: 'HTML', fieldname: 'command'},
@@ -207,7 +207,7 @@ frappe.ui.form.on('BTU Configuration', {
 			if (!suggestions.length) {
 				frappe.msgprint(existing.length
 					? __('Every function your Tasks call is already covered by the table, so there is nothing new to suggest.')
-					: __('No BTU Tasks outside the btu package were found, so there is nothing to suggest.'));
+					: __('No BTU Tasks need anything beyond BTU\'s own functions, so there is nothing to suggest.'));
 				return;
 			}
 			const options = suggestions.map((each) => ({

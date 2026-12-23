@@ -64,7 +64,7 @@ class BTUConfiguration(Document):
 			for row in self.get(task_policy.CONFIGURATION_TABLE_FIELD) or []
 			if row.prefix not in previous
 		]
-		risky = [each for each in added if task_policy.risky_module_for(each)]
+		risky = [each for each in added if task_policy.is_risky_entry(each)]
 		if risky:
 			listed = ", ".join(f"'{each}'" for each in risky)
 			frappe.msgprint(
@@ -96,11 +96,13 @@ class BTUConfiguration(Document):
 		cleaned: list[dict] = []
 		seen: set[str] = set()
 		for row in self.get(task_policy.CONFIGURATION_TABLE_FIELD) or []:
+			if not str(row.prefix or "").strip() and not str(row.notes or "").strip():
+				continue  # an empty row someone added and left: nothing to keep, nothing to refuse
 			prefix = task_policy.normalize_prefix(row.prefix)
 			if prefix is None:
 				frappe.throw(
 					_("Row {0}: '{1}' is not a module path. Use dotted names such as myapp.tasks.").format(
-						row.idx, row.prefix
+						row.idx, row.prefix or _("(empty)")
 					)
 				)
 			if prefix not in seen:
