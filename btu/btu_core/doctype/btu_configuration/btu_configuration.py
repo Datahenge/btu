@@ -69,13 +69,13 @@ class BTUConfiguration(Document):
 			# Two whole sentences, not one assembled from translated words: that translates correctly.
 			if len(risky) == 1:
 				message = _(
-					"'{0}' is now on the allow-list. Tasks may run operating-system, file and import "
-					"functions such as os.system. Keep it only if you intend that."
+					"'{0}' is now on the allow-list. It lets Tasks run operating-system, file and import "
+					"functions. Keep it only if you intend that."
 				).format(risky[0])
 			else:
 				message = _(
-					"{0} are now on the allow-list. Tasks may run operating-system, file and import "
-					"functions such as os.system. Keep them only if you intend that."
+					"{0} are now on the allow-list. They let Tasks run operating-system, file and import "
+					"functions. Keep them only if you intend that."
 				).format(", ".join(f"'{each}'" for each in risky))
 			frappe.msgprint(
 				message,

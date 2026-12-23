@@ -1480,7 +1480,7 @@ class TestWarningPlacement(unittest.TestCase):
 		self.assertEqual(warning["goto"], "allowed_task_prefixes")
 		self.assertIn("<code>os</code> is on the allow-list", warning["html"])
 		self.assertIn("Keep it only if you intend that", warning["html"])
-		self.assertIn("Tasks may run operating-system, file and import functions", warning["html"])
+		self.assertIn("It lets Tasks run operating-system, file and import functions", warning["html"])
 
 	def test_the_banner_line_for_a_risky_module_is_short_and_the_explanation_is_beside_the_table(
 		self,
@@ -1496,14 +1496,14 @@ class TestWarningPlacement(unittest.TestCase):
 			"Keep them only if you intend that.",
 		)
 		for warning in (one, many):
-			self.assertNotIn("Tasks may run", warning["short"])
-			self.assertIn("Tasks may run", warning["html"])
+			self.assertNotIn("run operating-system", warning["short"])
+			self.assertIn("run operating-system", warning["html"])
 			self.assertNotIn(" then ", warning["short"] + warning["html"])
 			self.assertNotIn("These", warning["short"] + warning["html"])
 
 	def test_the_explanation_beside_the_table_is_punctuated(self) -> None:
 		html = self._by_code(_policy("os", "subprocess"), "u")["risky_allowed"]["html"]
-		self.assertIn("<code>subprocess</code>. Tasks may run", html)
+		self.assertIn("<code>subprocess</code>. They let Tasks run", html)
 
 	def test_several_risky_modules_are_named_together(self) -> None:
 		warning = self._by_code(_policy("os", "subprocess", "myapp"), "u")["risky_allowed"]
@@ -1988,14 +1988,15 @@ class TestResolveDefinition(unittest.TestCase):
 		)
 		self.assertEqual(self.resolve("up.sub.thing"), "up.core.thing")
 
-	def test_an_import_inside_try_is_followed(self) -> None:
+	def test_an_import_inside_a_try_is_not_followed_because_it_is_not_certain(self) -> None:
+		"""The module may bind the name another way when the import fails, so the path is left as written."""
 		self._install(
 			{
 				"guarded/__init__.py": "try:\n    from .impl import work\nexcept ImportError:\n    work = None\n",
 				"guarded/impl.py": "def work(): pass\n",
 			}
 		)
-		self.assertEqual(self.resolve("guarded.work"), "guarded.impl.work")
+		self.assertEqual(self.resolve("guarded.work"), "guarded.work")
 
 	def test_what_cannot_be_followed_is_returned_unchanged(self) -> None:
 		self._install(
@@ -2336,6 +2337,178 @@ class TestMoreResolution(unittest.TestCase):
 		policy = TaskPolicy((suggestion,), SOURCE_CONFIGURATION)
 		task_policy.enforce_function_string("aliased.nightly", policy)
 		task_policy.enforce_callable("aliased.nightly", runtime, policy)  # passes: the names agree
+
+
+class TestOnlyCertainRewritesAreMade(unittest.TestCase):
+	"""A path is rewritten to its definition only when reading the source is certain. Otherwise it is left
+	alone, so the function that runs with the list on is the one that runs with the list off."""
+
+	resolve = staticmethod(task_policy.resolve_definition)
+
+	def _same(self, files: dict[str, str], path: str) -> None:
+		_install_packages(self, files)
+		self.assertEqual(self.resolve(path), path)
+		self.assertEqual(
+			task_policy.path_to_import(path, _policy("anything")), path
+		)  # and that is what is imported
+
+	def test_a_function_wrapped_after_it_is_imported_keeps_its_wrapper(self) -> None:
+		"""`nightly = retry(3)(nightly)`: following the import would skip the retry."""
+		self._same(
+			{
+				"wrapped/__init__.py": "from .impl import nightly\nnightly = retry(3)(nightly)\n",
+				"wrapped/impl.py": "def nightly(): pass\n",
+			},
+			"wrapped.nightly",
+		)
+
+	def test_a_try_except_fallback_is_left_alone(self) -> None:
+		self._same(
+			{
+				"fallback/__init__.py": "try:\n    from fast import nightly\nexcept ImportError:\n    from slow import nightly\n",
+			},
+			"fallback.nightly",
+		)
+
+	def test_a_name_bound_twice_is_left_alone(self) -> None:
+		self._same(
+			{
+				"twice/__init__.py": "from .a import f\nfrom .b import f\n",
+				"twice/a.py": "def f(): pass\n",
+				"twice/b.py": "def f(): pass\n",
+			},
+			"twice.f",
+		)
+
+	def test_a_single_conditional_import_is_left_alone(self) -> None:
+		self._same(
+			{
+				"maybe/__init__.py": "import sys\nif sys.platform == 'linux':\n    from .impl import f\n",
+				"maybe/impl.py": "def f(): pass\n",
+			},
+			"maybe.f",
+		)
+
+	def test_a_module_with_import_star_is_left_alone(self) -> None:
+		"""A star import could rebind any name."""
+		self._same(
+			{
+				"starred/__init__.py": "from .impl import f\nfrom .more import *\n",
+				"starred/impl.py": "def f(): pass\n",
+				"starred/more.py": "def g(): pass\n",
+			},
+			"starred.f",
+		)
+
+	def test_names_bound_by_loops_with_blocks_and_handlers_count_as_bindings(self) -> None:
+		for source in (
+			"from .impl import f\nfor f in range(2): pass\n",
+			"from .impl import f\nwith open(__file__) as f: pass\n",
+			"from .impl import f\nf += 1\n",
+			"from .impl import f\ndel f\n",
+			"from .impl import f\n(f := 3)\n",
+			"from .impl import f\ntry:\n    pass\nexcept Exception as f:\n    pass\n",
+		):
+			with self.subTest(source=source):
+				task_policy.resolve_definition.cache_clear()
+				self._same({"rebound/__init__.py": source, "rebound/impl.py": "def f(): pass\n"}, "rebound.f")
+
+	def test_a_single_unconditional_import_is_still_followed(self) -> None:
+		_install_packages(
+			self,
+			{"certain/__init__.py": "from .impl import work\n", "certain/impl.py": "def work(): pass\n"},
+		)
+		self.assertEqual(self.resolve("certain.work"), "certain.impl.work")
+		self.assertEqual(
+			task_policy.path_to_import("certain.work", _policy("certain.impl.work")), "certain.impl.work"
+		)
+
+	def test_a_single_unconditional_alias_assignment_is_still_followed(self) -> None:
+		_install_packages(self, {"simple/__init__.py": "def _impl(): pass\nnightly = _impl\n"})
+		self.assertEqual(self.resolve("simple.nightly"), "simple._impl")
+
+	def test_the_list_off_import_is_the_path_as_written(self) -> None:
+		_install_packages(
+			self, {"plain/__init__.py": "from .impl import work\n", "plain/impl.py": "def work(): pass\n"}
+		)
+		self.assertEqual(task_policy.path_to_import("plain.work", UNRESTRICTED), "plain.work")
+
+	def test_when_a_path_is_left_alone_the_real_function_is_still_checked(self) -> None:
+		"""The wrapper keeps the name of what it wraps (functools.wraps), so the callable check names the real one."""
+		real = SimpleNamespace(__module__="wrapped.impl", __qualname__="nightly")
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable(
+				"wrapped.nightly", real, TaskPolicy(("wrapped.nightly",), SOURCE_CONFIGURATION)
+			)
+		self.assertIn("wrapped.impl.nightly", str(raised.exception))  # tells the admin what to list
+
+
+class TestMoreDispatchers(unittest.TestCase):
+	def test_entries_that_would_let_a_task_name_any_function_are_risky(self) -> None:
+		for entry in (
+			"frappe",
+			"frappe.enqueue",
+			"frappe.call",
+			"frappe.get_attr",
+			"frappe.utils",
+			"frappe.utils.background_jobs",
+			"frappe.utils.background_jobs.execute_job",
+			"frappe.client",
+		):
+			with self.subTest(entry=entry):
+				self.assertTrue(task_policy.is_risky_entry(entry))
+
+	def test_unrelated_entries_are_not(self) -> None:
+		for entry in ("frappe.model", "frappe.utils.data", "myapp.tasks", "frappe_helpers"):
+			with self.subTest(entry=entry):
+				self.assertFalse(task_policy.is_risky_entry(entry))
+
+	def test_adding_frappe_to_the_table_pops_up(self) -> None:
+		stand_in = TestConfigurationValidate()._configuration("myapp", "frappe", before_prefixes=["myapp"])
+		with (
+			mock.patch.object(btu_configuration, "_", side_effect=lambda text: text),
+			mock.patch.object(task_policy, "site_config_policy", return_value=None),
+			mock.patch.object(frappe, "msgprint") as msgprint,
+		):
+			BTUConfiguration._announce_what_this_save_changed(stand_in)
+		msgprint.assert_called_once()
+
+
+class TestSqlRunLaterRefusals(unittest.TestCase):
+	"""A BTU Run Later row the allow-list refuses is abandoned, with the reason, not retried."""
+
+	def _run(self, error: Exception):
+		from btu.btu_core import wrapped_function
+
+		row = mock.MagicMock(name="row")
+		row.name = "BTU-RL-1"
+		row.btu_task = None
+		row.btu_task_arguments = None
+		row.new_task_name = "x"
+		row.new_task_function_path = "otherapp.jobs.x"
+		with (
+			mock.patch.object(frappe, "get_doc", return_value=row),
+			mock.patch.object(wrapped_function, "create_one_shot_task", side_effect=error),
+			mock.patch.object(frappe, "logger"),
+			mock.patch.object(frappe, "db", new=mock.MagicMock()),
+		):
+			wrapped_function.enqueued_run_later_instance("BTU-RL-1")
+		return row
+
+	def test_a_refused_row_is_abandoned_and_says_why(self) -> None:
+		row = self._run(TaskPolicyViolation("Function 'otherapp.jobs.x' is not on this site's allow-list"))
+		self.assertEqual(row.execution_status, "Abandoned")
+		self.assertEqual(row.last_result, "Error")
+		comment = row.add_comment.call_args.args
+		self.assertEqual(comment[0], "Comment")
+		self.assertIn("will not be retried", comment[1])
+		self.assertIn("allow-list", comment[1])
+		row.can_retry.assert_not_called()  # it was never a candidate for a retry
+
+	def test_any_other_failure_is_still_retried_as_before(self) -> None:
+		row = self._run(RuntimeError("temporary"))
+		row.can_retry.assert_called()
+		row.add_comment.assert_not_called()
 
 
 class TestEmptyListAsText(unittest.TestCase):

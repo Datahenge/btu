@@ -51,7 +51,9 @@ Tasks (`btu.diagnostics.smoke`), the samples (`btu.samples`), the Auto Report ru
 (`btu.btu_core.auto_report.run_btu_report`) and the Run Later poller
 (`btu.btu_core.run_later.poll_for_ready_work`). The summary table lists them.
 
-**The rest of `btu` is not allowed**, and `btu` is not a safe entry to add: some of its functions call
+**The rest of `btu` is not allowed**. That includes BTU's maintenance helper
+`btu.btu_core.housekeeping.cleanup_transient_tasks`: if you schedule it, list it like any other function.
+`btu` is not a safe entry to add: some of its functions call
 whatever function they are handed (`btu.btu_api.execute_job`), so allowing the whole package would allow
 everything. BTU warns you if you list one. A trailing `.` or `.*` on an entry is ignored.
 
@@ -66,6 +68,12 @@ When a list is in force, BTU checks **twice**:
    resolves to `os.system`, which is really `posix.system`. BTU refuses it. This check uses the
    function's full name, so an entry for one exact function works, and for the same reason allowing
    `os` alone does not allow `os.getcwd` (it is `posix.getcwd`); you would list both.
+
+BTU follows a re-export **only when reading the source is certain**: the name is bound exactly once, at
+the top level of the module, and the module has no `import *`. If it is not certain (a decorator is applied
+afterwards, an import sits in a `try`, the name is defined twice), BTU leaves the path as it was written,
+imports exactly what the Task names (so the same function runs with the list on as with it off), and checks
+the real function's name afterwards. The message then tells you the real name to list.
 
 If a function is wrapped by a decorator that does not use `functools.wraps`, BTU sees the decorator's
 inner function, not yours, and refuses it. Decorate with `functools.wraps`.
@@ -139,7 +147,7 @@ start, so they keep using the old value until they are restarted. Changes to the
 Configuration take effect at once, with no restart.
 
 If the value is set but unusable (a typo, a number, entries that are not module names), BTU does **not**
-switch the list off. It allows only `btu`, and the Security tab shows what was wrong.
+switch the list off. It allows only BTU's own built-in functions, and the Security tab shows what was wrong.
 
 !!! note
     A System Manager can edit the table, so on its own it protects against mistakes and against roles
@@ -196,7 +204,7 @@ does.
 | **N Tasks call functions that can run commands or change files** | The list is off, and a Task calls `os`, `subprocess`, `shutil`, `builtins` or a similar module. Listed by name. | Review them. They are blocked once a list is on, unless you allow them. |
 | *(red)* **N Tasks are blocked by the allow-list and cannot be saved or run** | A list is on, and an existing Task calls a function it does not allow. Listed by name, with the function. | Add each function to the table, or change the Task. |
 | **`os` is on the allow-list** (or another risky module, or `btu`) | A listed entry gives Tasks operating-system, file or import access, or lets them name any function. | Keep it only if you intend that. |
-| *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |
+| *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only its own built-in functions until you do. |
 | **Table rows not covered by `site_config.json`** | A row sits outside the `site_config.json` list. | Remove the row. Nothing under it can run. |
 
 A warning stays on the form until its cause is fixed. A **pop-up** appears only when *the save itself*

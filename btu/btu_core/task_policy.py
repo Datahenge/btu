@@ -148,7 +148,7 @@ def _parse_site_config_value(raw: Any) -> TaskPolicy | None:
 	"""Read the site_config value. None means the key is not in use.
 
 	A value that is set but unusable (a number, or entries that are not module paths) must not switch
-	the list off, so it yields a policy with no usable prefixes: nothing but ``btu`` is allowed.
+	the list off, so it yields a policy with no usable prefixes: only BTU's own built-in functions are allowed.
 	"""
 	if raw is None or raw == [] or raw == () or (isinstance(raw, str) and not raw.strip()):
 		return None
@@ -474,33 +474,65 @@ def _top_level_names(statements: list[ast.stmt]) -> tuple[dict[str, str], bool]:
 MAX_RESOLVE_HOPS = 5  # how many "from x import y" re-exports resolve_definition will follow
 
 
-def _binding_nodes(statements: list[ast.stmt]) -> dict[str, tuple[ast.stmt, ast.alias | None]]:
-	"""name -> (the statement that binds it, and its alias for an ``import``), at a module's top level."""
-	found: dict[str, tuple[ast.stmt, ast.alias | None]] = {}
-	for node in statements:
-		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-			found[node.name] = (node, None)  # a later def replaces an earlier import of the same name
-		elif (
-			isinstance(node, ast.Assign)
-			and len(node.targets) == 1
-			and isinstance(node.targets[0], ast.Name)
-			and isinstance(node.value, ast.Name)
-		):
-			found.setdefault(node.targets[0].id, (node, None))  # nightly = _impl
-		elif isinstance(node, ast.ImportFrom):
-			for alias in node.names:
-				if alias.name != "*":
-					found.setdefault(alias.asname or alias.name, (node, alias))
-		elif isinstance(node, (ast.If, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
-			for name, binding in _binding_nodes(node.body + getattr(node, "orelse", [])).items():
-				found.setdefault(name, binding)
-		elif isinstance(node, ast.Try):
-			blocks = node.body + node.orelse + node.finalbody
-			for handler in node.handlers:
-				blocks = blocks + handler.body
-			for name, binding in _binding_nodes(blocks).items():
-				found.setdefault(name, binding)
-	return found
+def _module_bindings(
+	tree: ast.Module,
+) -> tuple[dict[str, list[tuple[ast.AST, ast.alias | None, bool]]], bool]:
+	"""Every way a module binds a top-level name: ``{name: [(node, alias, conditional)]}``, and whether it has ``import *``.
+
+	``conditional`` is True for a binding inside an ``if``, ``try``, ``with``, ``for`` or ``while``.
+	Function and class bodies are separate scopes and are not looked into.
+	"""
+	found: dict[str, list[tuple[ast.AST, ast.alias | None, bool]]] = {}
+	has_star = False
+
+	def note(name: str, node: ast.AST, alias: ast.alias | None, conditional: bool) -> None:
+		found.setdefault(name, []).append((node, alias, conditional))
+
+	def stores(node: ast.AST, conditional: bool) -> None:
+		"""Names assigned (or deleted) anywhere in a statement's own expressions, at this scope."""
+		for sub in ast.walk(node):
+			if isinstance(sub, ast.Name) and isinstance(sub.ctx, (ast.Store, ast.Del)):
+				note(sub.id, node, None, conditional)
+
+	def visit(statements: list[ast.stmt], conditional: bool) -> None:
+		nonlocal has_star
+		for node in statements:
+			if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+				note(node.name, node, None, conditional)
+			elif isinstance(node, ast.Import):
+				for alias in node.names:
+					note((alias.asname or alias.name).split(".")[0], node, alias, conditional)
+			elif isinstance(node, ast.ImportFrom):
+				for alias in node.names:
+					if alias.name == "*":
+						has_star = True
+					else:
+						note(alias.asname or alias.name, node, alias, conditional)
+			elif isinstance(node, (ast.If, ast.While)):
+				stores(node.test, True)
+				visit(node.body + node.orelse, True)
+			elif isinstance(node, (ast.For, ast.AsyncFor)):
+				stores(node.target, True)
+				visit(node.body + node.orelse, True)
+			elif isinstance(node, (ast.With, ast.AsyncWith)):
+				for item in node.items:
+					if item.optional_vars is not None:
+						stores(item.optional_vars, True)
+				visit(node.body, True)
+			elif isinstance(node, ast.Try):
+				for handler in node.handlers:
+					if handler.name:
+						note(handler.name, handler, None, True)
+					visit(handler.body, True)
+				visit(node.body + node.orelse + node.finalbody, True)
+			elif hasattr(ast, "Match") and isinstance(node, ast.Match):
+				for case in node.cases:
+					visit(case.body, True)
+			else:
+				stores(node, conditional)
+
+	visit(tree.body, False)
+	return found, has_star
 
 
 def _import_from_target(spec: Any, node: ast.ImportFrom) -> str | None:
@@ -541,15 +573,25 @@ def _resolve_definition(path: str, hops: int) -> str:
 	tree = _read_tree(spec)
 	if tree is None:
 		return path
-	binding = _binding_nodes(tree.body).get(remaining[0])
-	if binding is None:
+	bindings, has_star = _module_bindings(tree)
+	found = bindings.get(remaining[0], [])
+	# Rewrite the path only when the answer is certain: the name is bound exactly once, at the top level,
+	# and no `import *` could rebind it. Anything else (a decorator applied afterwards, a try/except
+	# fallback, a later redefinition) can make the real function differ from what a reading suggests,
+	# and importing a different function than the list-off run would call is worse than not rewriting.
+	if has_star or len(found) != 1 or found[0][2]:
 		return path
-	node, alias = binding
+	node, alias, _ = found[0]
 	if isinstance(node, ast.ImportFrom) and alias is not None:
 		target = _import_from_target(spec, node)
 		if target:
 			return _resolve_definition(".".join([target, alias.name, *remaining[1:]]), hops + 1)
-	if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
+	if (
+		isinstance(node, ast.Assign)
+		and len(node.targets) == 1
+		and isinstance(node.targets[0], ast.Name)
+		and isinstance(node.value, ast.Name)
+	):
 		return _resolve_definition(".".join([spec.name, node.value.id, *remaining[1:]]), hops + 1)
 	return path  # defined right here (or not something we can follow)
 
@@ -575,7 +617,15 @@ def risky_module_for(function_string: str | None = None, function: Any = None) -
 
 # Functions that call whatever function path they are handed. An allow-list entry that covers one
 # allows every function there is, so such an entry is as risky as ``os``.
-DISPATCHERS: tuple[str, ...] = ("btu.btu_api.execute_job",)
+DISPATCHERS: tuple[str, ...] = (
+	"btu.btu_api.execute_job",
+	"frappe.enqueue",
+	"frappe.call",
+	"frappe.get_attr",
+	"frappe.utils.background_jobs.execute_job",
+	"frappe.utils.execute_in_shell",
+	"frappe.client.run_doc_method",
+)  # not exhaustive: allowing a whole package such as `frappe` is a bad idea whatever this list says
 
 
 def is_risky_entry(entry: str | None) -> bool:
@@ -765,8 +815,8 @@ def _warnings(
 				# The banner stays short; the fuller explanation is beside the table.
 				"short": f"{lead} {keep}",
 				"html": (
-					f"{lead} Tasks may run operating-system, file and import functions such as "
-					f"{_code('os.system')}. {keep}"
+					f"{lead} {'They let' if many else 'It lets'} Tasks run operating-system, file and import "
+					f"functions. {keep}"
 				),
 			}
 		)
