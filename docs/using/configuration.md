@@ -60,7 +60,7 @@ functions you list, and blocks everything else.** It is off until you add a list
 
 | Part of the tab | What it does |
 |-----------------|--------------|
-| Summary table | Is a list set in each place (**On/Off**: *Yes* or *None*), where it is set (`site_config.json` or the table below), its current value, and a **Suggestions** column with a button for each. `btu` is always allowed. |
+| Summary table | Is a list set in each place (**On/Off**: *On* or *Off*), where it is set (`site_config.json` or the table below), its current value, and a **Suggestions** column with a button for each. `btu` is always allowed. |
 | Warnings | Shown above the **Allowed Task Prefixes** table, and at the top of the form, with the other warnings: the list is off, Tasks that call risky functions, a bad `site_config.json` value, table rows outside the `site_config.json` list. The Administrator warning is next to **Run Scheduled Tasks As** on the Misc tab. |
 | Suggest from existing Tasks (Suggestions column, table row) | Lists the packages your Tasks use now, with which Tasks use each and what they call, and previews which Tasks a list would block. **Add to table** puts the ticked ones in the table. |
 | Suggest site_config.json List (Suggestions column, `site_config.json` row) | Offers the same suggestions and builds the `bench set-config` command that puts the list in `site_config.json`, where a System Manager cannot change it. |

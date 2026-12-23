@@ -45,7 +45,7 @@ function btuWarningBlocks(policy, fieldname) {
 function btuPolicySummaryHtml(policy) {
 	// One small table: is a list set in each place, where, what it says, and a button to suggest one.
 	const esc = frappe.utils.escape_html;
-	const state = (prefixes) => (prefixes && prefixes.length ? __('Yes') : __('None'));
+	const state = (prefixes) => (prefixes && prefixes.length ? __('On') : __('Off'));
 	const button = (css_class, label, hint) =>
 		`<button type="button" class="btn btn-default btn-xs ${css_class}" title="${esc(hint)}">${label}</button>`;
 	const site_config_value = policy.site_config_prefixes === null
@@ -60,7 +60,7 @@ function btuPolicySummaryHtml(policy) {
 		[state(policy.table_prefixes), __('See table below'), btuValues(policy.table_prefixes, __('empty')),
 			button('btu-suggest-table', __('Suggest from existing Tasks'),
 				__('Lists the packages your Tasks use now and previews what a list would block. Nothing changes until you save.'))],
-		[__('Always'), __('Always allowed'), btuValues(policy.built_in_prefixes, ''), ''],
+		[__('On'), __('Always allowed'), btuValues(policy.built_in_prefixes, ''), ''],
 	];
 	const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('');
 	return `<table class="table table-bordered table-sm" style="max-width: 960px;">` +
@@ -166,9 +166,10 @@ frappe.ui.form.on('BTU Configuration', {
 			const link = tasks.length
 				? (tasks.length == 1 ? __('Go to the Task') : __('Go to the Tasks'))
 				: __('Go to it');
-			frm.set_intro(
+			frm.dashboard.set_headline_alert(
 				`${warning.short} <a href="#" class="btu-go-to" data-goto="${esc(warning.goto || '')}" data-tasks="${esc(JSON.stringify(tasks))}">${link}</a>`,
-				color
+				color,
+				true
 			);
 		}
 		frm.layout.message.find('.btu-go-to').off('click').on('click', (event) => {
@@ -237,9 +238,10 @@ frappe.ui.form.on('BTU Configuration', {
 		if (!(frm.doc.__onload || {}).frappe_scheduler_inactive) {
 			return;
 		}
-		frm.set_intro(
+		frm.dashboard.set_headline_alert(
 			__("Frappe's scheduler is not running on this site (disabled, paused, or in maintenance mode). BTU uses it to mark stuck runs as Timeout; without it, a crashed run stays In-Progress and blocks later runs of its Task. Enable it with: bench --site {0} enable-scheduler", [frappe.boot.sitename || 'YOUR_SITE']),
-			'orange'
+			'orange',
+			true
 		);
 	}
 
@@ -257,10 +259,11 @@ frappe.ui.form.on('BTU Configuration', {
 		if (status.last_poll_utc) {
 			frm.dashboard.set_headline_alert(
 				__('BTU Scheduler (webserver mode) last polled {0} seconds ago.', [status.seconds_since_poll]),
-				status.polling ? 'green' : 'red'
+				status.polling ? 'green' : 'red',
+				true
 			);
 		} else {
-			frm.dashboard.set_headline_alert(__('BTU Scheduler (webserver mode): no poll recorded yet.'), 'red');
+			frm.dashboard.set_headline_alert(__('BTU Scheduler (webserver mode): no poll recorded yet.'), 'red', true);
 		}
 	}
 

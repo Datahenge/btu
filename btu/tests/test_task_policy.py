@@ -1754,8 +1754,10 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertNotIn("Who can change it", script)
 		self.assertNotIn("policy.headline", script)  # the two summary paragraphs are gone from the tab
 		self.assertNotIn("policy.explanation", script)
-		self.assertIn("__('Yes')", body)
-		self.assertIn("__('None')", body)
+		self.assertIn("__('On')", body)
+		self.assertIn("__('Off')", body)
+		for old_wording in ("__('Yes')", "__('None')", "__('Always')"):
+			self.assertNotIn(old_wording, body)  # the column is headed On/Off, so its values are On and Off
 		for gone in (
 			"Warnings for the Current Configuration",
 			"These warnings are worked out",
@@ -1782,7 +1784,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		body = script[start : script.index("\n\n\t,", start)]
 		self.assertIn("for (const warning of policy.warnings", body)
 		self.assertIn("warning.short", body)
-		self.assertIn("frm.set_intro(", body)
+		self.assertIn("frm.dashboard.set_headline_alert(", body)
 		self.assertIn("warning.severity === 'red' ? 'red' : 'orange'", body)
 		# a link to the actual Task(s) when the warning is about Tasks, otherwise to the setting
 		self.assertIn("frappe.set_route('Form', 'BTU Task', tasks[0])", body)
@@ -1836,6 +1838,17 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn(
 			"frm.add_child('allowed_task_prefixes'", script
 		)  # the table dialog still fills the table
+
+	def test_the_banners_cannot_be_dismissed_because_they_come_back_on_the_next_page_load(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertNotIn("set_intro(", script)  # set_intro makes a dismissible block
+		calls = re.findall(r"frm\.dashboard\.set_headline_alert\((.*?)\);", script, flags=re.DOTALL)
+		self.assertGreaterEqual(len(calls), 4)
+		for call in calls:
+			with self.subTest(call=call.strip()[:60]):
+				self.assertTrue(call.strip().endswith("true"), "permanent: no close button")
 
 	def test_the_on_off_column_is_not_bold(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
