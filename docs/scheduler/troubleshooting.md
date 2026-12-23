@@ -95,8 +95,10 @@ and this one is outside the list.
 - To allow the function, add its prefix to the table (a System Manager), or to `site_config.json` and
   `bench restart` if the limit is set there. See
   [Restricting which functions Tasks can call](../using/task-allow-list.md).
-- If the message says the function *resolves to a function defined in* another module (for example
-  `posix`), that module needs to be on the list too.
+- If the message says *"It resolves to 'posix.getcwd', which is not on the list"* (or *"It is defined at
+  ..."*), the list is judged by where the function really is. List that full name, or its module.
+- A decorator that does not use `functools.wraps` hides the function's name: it is judged as the
+  decorator's inner `wrapper` and refused. Use `functools.wraps`.
 
 ## RQ job failed with a pickling error
 

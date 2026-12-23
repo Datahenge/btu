@@ -60,7 +60,7 @@ functions you list, and blocks everything else.** It is off until you add a list
 
 | Part of the tab | What it does |
 |-----------------|--------------|
-| Summary table | Is a list set in each place (**On/Off**: *On* or *Off*), where it is set (`site_config.json` or the table below), its current value, and a **Suggestions** column with a button for each. `btu` is always allowed. |
+| Summary table | Is a list set in each place (**On/Off**: *On* or *Off*), where it is set (`site_config.json` or the table below), its current value, and a **Suggestions** column with a button for each. A few of BTU's own functions are always allowed (see [the allow-list page](task-allow-list.md#how-the-list-works)). |
 | Warnings | Shown above the **Allowed Task Prefixes** table, and at the top of the form, with the other warnings: the list is off, Tasks that call risky functions, existing Tasks the list blocks (in red), a risky module on the list, a bad `site_config.json` value, table rows outside the `site_config.json` list. The Administrator warning is next to **Run Scheduled Tasks As** on the Misc tab. |
 | Suggest from existing Tasks (Suggestions column, table row) | Lists each exact function your Tasks call, with which Tasks call it, and shows at the top, in red and always, which Tasks a list would block. **Add and save** adds the ticked functions as rows and saves (unless the form had other unsaved changes). It never suggests a module or package. |
 | Suggest site_config.json List (Suggestions column, `site_config.json` row) | Offers the same suggestions and builds the `bench set-config` command that puts the list in `site_config.json`, where a System Manager cannot change it. |

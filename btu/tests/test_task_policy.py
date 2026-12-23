@@ -517,7 +517,11 @@ class TestEnforceCallable(unittest.TestCase):
 		"""A real alias: unittest.util imports Counter from collections."""
 		util = importlib.import_module("unittest.util")
 		policy = _policy("unittest")
-		task_policy.enforce_function_string("unittest.util.Counter", policy)
+		# Reading the source shows the re-export, so the path is refused before anything is imported...
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_function_string("unittest.util.Counter", policy)
+		self.assertIn("It is defined at 'collections.Counter'", str(raised.exception))
+		# ...and the check on the function itself agrees.
 		with self.assertRaises(TaskPolicyViolation):
 			task_policy.enforce_callable("unittest.util.Counter", util.Counter, policy)
 
@@ -622,7 +626,10 @@ class TestExactFunctionEntries(_ThrowsLikeFrappe):
 		"""'unittest.util.Counter' is exactly listed, but it is collections.Counter underneath."""
 		policy = TaskPolicy(("unittest.util.Counter",), SOURCE_CONFIGURATION)
 		util = importlib.import_module("unittest.util")
-		task_policy.enforce_function_string("unittest.util.Counter", policy)
+		with self.assertRaises(
+			TaskPolicyViolation
+		):  # listing the alias text does not allow what it points at
+			task_policy.enforce_function_string("unittest.util.Counter", policy)
 		with self.assertRaises(TaskPolicyViolation) as raised:
 			task_policy.enforce_callable("unittest.util.Counter", util.Counter, policy)
 		self.assertIn("collections.Counter", str(raised.exception))
@@ -1268,7 +1275,8 @@ class TestPolicySummary(unittest.TestCase):
 		self.assertEqual(state, task_policy.STATE_TABLE)
 		self.assertIn("<b>The allow-list is ON.</b>", headline)
 		self.assertIn("<i>only</i>", headline)
-		self.assertIn("<code>btu</code>", headline)
+		self.assertIn("BTU's own sample and diagnostic functions", headline)
+		self.assertNotIn("under <code>btu</code>", headline)  # the rest of btu is NOT allowed
 		self.assertIn("table below", headline)
 		self.assertIn("Everything else is blocked", explanation)
 
@@ -1277,6 +1285,20 @@ class TestPolicySummary(unittest.TestCase):
 		self.assertEqual(state, task_policy.STATE_SITE_CONFIG)
 		self.assertIn("<b>The allow-list is ON, and locked by <code>site_config.json</code>.</b>", headline)
 		self.assertIn("<i>Nobody can change this from the Desk.</i>", headline)
+
+	def test_no_headline_claims_that_all_of_btu_is_allowed(self) -> None:
+		"""Only BTU's own sample and diagnostic functions are built in; the rest of btu is not allowed."""
+		for policy in (
+			_policy("myapp"),
+			TaskPolicy(("myapp",), SOURCE_SITE_CONFIG),
+			TaskPolicy(("myapp",), SOURCE_SITE_CONFIG, additional_prefixes=("myapp.x",)),
+		):
+			with self.subTest(source=policy.source):
+				_, headline, explanation = self._summary(policy)
+				self.assertIn("BTU's own sample and diagnostic functions", headline)
+				for text in (headline, explanation):
+					self.assertNotIn("<code>btu</code>", text)
+					self.assertNotIn("under btu", text)
 
 	def test_the_second_sentence_says_what_the_table_can_do_on_top_of_site_config(self) -> None:
 		without = self._summary(TaskPolicy(("a",), SOURCE_SITE_CONFIG))[2]
@@ -1705,6 +1727,196 @@ class TestDispatcherEntriesAreRisky(unittest.TestCase):
 		self.assertIn("The rest of `btu` is not allowed", text)
 
 
+class TestReExportsAreJudgedWhereTheyAreDefined(unittest.TestCase):
+	"""The text check, the suggestions and the check on the function must all name the same function."""
+
+	def setUp(self) -> None:
+		import sys
+		import tempfile
+
+		folder = tempfile.TemporaryDirectory()
+		self.addCleanup(folder.cleanup)
+		root = Path(folder.name)
+		(root / "rex").mkdir()
+		(root / "rex" / "__init__.py").write_text("from .impl import nightly\n")
+		(root / "rex" / "impl.py").write_text("def nightly(): pass\n")
+		patcher = mock.patch.object(sys, "path", [folder.name, *sys.path])
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		task_policy.resolve_definition.cache_clear()
+		self.addCleanup(task_policy.resolve_definition.cache_clear)
+
+	REAL = SimpleNamespace(
+		__module__="rex.impl", __qualname__="nightly"
+	)  # what the imported function reports
+
+	def test_the_suggested_entry_is_the_one_that_lets_the_task_through(self) -> None:
+		"""Suggest, Add and save, then run: the Task must not be refused."""
+		records = [{"name": "T1", "function_string": "rex.nightly"}]
+		with mock.patch.object(frappe, "get_all", return_value=records):
+			rows = task_policy._task_rows()
+		entry = task_policy.suggest_prefixes(rows)[0]["prefix"]
+		self.assertEqual(entry, "rex.impl.nightly")
+		policy = TaskPolicy((entry,), SOURCE_CONFIGURATION)
+		task_policy.enforce_function_string("rex.nightly", policy)  # the stored path
+		task_policy.enforce_callable("rex.nightly", self.REAL, policy)  # the function found
+		with mock.patch.object(task_policy, "site_config_policy", return_value=None):
+			self.assertEqual(task_policy.tasks_blocked_by([entry], rows), [])  # the preview agrees
+
+	def test_a_module_entry_covers_a_function_re_exported_from_it(self) -> None:
+		policy = TaskPolicy(("rex.impl",), SOURCE_CONFIGURATION)
+		task_policy.enforce_function_string("rex.nightly", policy)
+		task_policy.enforce_callable("rex.nightly", self.REAL, policy)
+
+	def test_listing_only_the_alias_text_does_not_allow_the_function_it_points_at(self) -> None:
+		policy = TaskPolicy(("rex.nightly",), SOURCE_CONFIGURATION)
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_function_string("rex.nightly", policy)
+		self.assertIn("It is defined at 'rex.impl.nightly'", str(raised.exception))
+
+	def test_the_security_tab_and_the_enforcement_agree_about_which_tasks_are_blocked(self) -> None:
+		policy = _policy("somewhere.else")
+		records = [{"name": "T1", "function_string": "rex.nightly"}]
+		with mock.patch.object(frappe, "get_all", return_value=records):
+			rows = task_policy._task_rows()
+		warned = "blocked_tasks" in {each["code"] for each in task_policy._warnings(policy, "u", rows, [])}
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_function_string("rex.nightly", policy)
+		self.assertTrue(warned)
+
+	def test_the_form_notice_judges_the_real_function(self) -> None:
+		for entry, blocked in (("rex.impl.nightly", None), ("rex.nightly", {"blocked": True})):
+			with (
+				self.subTest(entry=entry),
+				mock.patch.object(task_policy, "current_policy", return_value=_policy(entry)),
+			):
+				self.assertEqual(task_policy.describe_function_string("rex.nightly"), blocked)
+
+	def test_the_answer_is_remembered_so_a_run_does_not_re_read_the_source(self) -> None:
+		with mock.patch.object(task_policy, "_read_tree", wraps=task_policy._read_tree) as read:
+			task_policy.resolve_definition("rex.nightly")
+			first = read.call_count
+			for _ in range(20):
+				task_policy.resolve_definition("rex.nightly")
+		self.assertGreaterEqual(first, 1)
+		self.assertEqual(read.call_count, first)
+
+
+class TestBtusOwnDeprecatedPathsStillWork(unittest.TestCase):
+	"""btu/auto_report.py and btu/manual_tests.py re-export functions that are built in."""
+
+	def test_the_deprecated_paths_are_allowed_because_they_point_at_built_ins(self) -> None:
+		policy = TaskPolicy(("myapp.tasks",), SOURCE_SITE_CONFIG)
+		for path in ("btu.auto_report.run_btu_report", "btu.manual_tests.ping_with_wait"):
+			with self.subTest(path=path):
+				task_policy.enforce_function_string(path, policy)
+
+	def test_they_resolve_to_the_canonical_names(self) -> None:
+		self.assertEqual(
+			task_policy.resolve_definition("btu.auto_report.run_btu_report"),
+			"btu.btu_core.auto_report.run_btu_report",
+		)
+		self.assertEqual(
+			task_policy.resolve_definition("btu.manual_tests.ping_with_wait"),
+			"btu.diagnostics.smoke.ping_with_wait",
+		)
+
+	def test_another_function_in_those_modules_is_still_not_allowed(self) -> None:
+		policy = TaskPolicy(("myapp.tasks",), SOURCE_SITE_CONFIG)
+		with self.assertRaises(TaskPolicyViolation):
+			task_policy.enforce_function_string("btu.manual_tests.test_rq_pickling", policy)
+
+
+class TestDecorators(unittest.TestCase):
+	def test_a_decorator_that_uses_functools_wraps_keeps_the_functions_own_name(self) -> None:
+		def original():
+			pass
+
+		original.__module__ = "myapp.tasks"
+
+		def decorate(function):
+			@functools.wraps(function)
+			def wrapper(*args, **kwargs):
+				return function(*args, **kwargs)
+
+			return wrapper
+
+		wrapped = decorate(original)
+		task_policy.enforce_callable(
+			"myapp.tasks.original", wrapped, TaskPolicy(("myapp.tasks",), SOURCE_CONFIGURATION)
+		)
+
+	def test_one_that_does_not_is_judged_as_the_decorators_wrapper_and_refused(self) -> None:
+		"""Fails closed. Documented: decorate with functools.wraps, or list the decorator's wrapper."""
+
+		def original():
+			pass
+
+		original.__module__ = "myapp.tasks"
+
+		def careless(function):
+			def wrapper(*args, **kwargs):
+				return function(*args, **kwargs)
+
+			return wrapper
+
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable(
+				"myapp.tasks.original", careless(original), TaskPolicy(("myapp.tasks",), SOURCE_CONFIGURATION)
+			)
+		self.assertIn(
+			"&lt;locals&gt;", str(raised.exception)
+		)  # the message shows what it was judged as, escaped
+
+
+class TestRunLaterRefusals(unittest.TestCase):
+	"""A Run Later entry the allow-list refuses must not be retried, and logged, on every poll."""
+
+	def _poll(self, **create_kwargs):
+		from datetime import UTC, datetime
+
+		from btu.btu_core import run_later
+
+		connection = mock.MagicMock()
+		connection.scan_iter.return_value = ["btu_scheduler:run_later:1"]
+		connection.hgetall.return_value = {
+			"status": "pending",
+			"not_before_timestamp": "0",
+			"uid": "u1",
+			"short_name": "x",
+			"path_to_function": "otherapp.jobs.x",
+			"target_queue": "default",
+		}
+		with (
+			mock.patch.object(run_later, "new_redis_queue_connection", return_value=connection),
+			mock.patch.object(run_later, "get_system_datetime_now", return_value=datetime.now(UTC)),
+			mock.patch.object(run_later, "create_and_run_one_shot", **create_kwargs),
+			mock.patch.object(frappe, "logger"),
+			mock.patch.object(frappe, "db", new=mock.MagicMock()),
+		):
+			run_later._run_tasks_from_redis_database()
+		return connection
+
+	def test_a_refused_entry_is_parked_not_deleted_and_not_polled_again(self) -> None:
+		refusal = TaskPolicyViolation("Function 'otherapp.jobs.x' is not on this site's allow-list")
+		connection = self._poll(side_effect=refusal)
+		connection.delete.assert_not_called()  # it is the user's request: keep it
+		connection.hset.assert_called_once()
+		mapping = connection.hset.call_args.kwargs["mapping"]
+		self.assertEqual(mapping["status"], "refused")  # the poller only looks at "pending" entries
+		self.assertIn("allow-list", mapping["last_result"])
+
+	def test_any_other_failure_is_left_to_be_retried_as_before(self) -> None:
+		connection = self._poll(side_effect=RuntimeError("temporary"))
+		connection.delete.assert_not_called()
+		connection.hset.assert_not_called()
+
+	def test_a_success_still_removes_the_entry(self) -> None:
+		connection = self._poll(return_value=None)
+		connection.delete.assert_called_once_with("btu_scheduler:run_later:1")
+		connection.hset.assert_not_called()
+
+
 class TestResolveDefinition(unittest.TestCase):
 	"""A Task's stored path can be a re-export. The allow-list judges the real function, found by reading."""
 
@@ -1724,6 +1936,8 @@ class TestResolveDefinition(unittest.TestCase):
 		patcher = mock.patch.object(sys, "path", [folder.name, *sys.path])
 		patcher.start()
 		self.addCleanup(patcher.stop)
+		task_policy.resolve_definition.cache_clear()
+		self.addCleanup(task_policy.resolve_definition.cache_clear)
 		return root
 
 	PACKAGE: ClassVar[dict[str, str]] = {
@@ -2794,6 +3008,28 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertNotIn(
 			".form-message", configuration[start : configuration.index("'btu-security-headings'", start)]
 		)
+
+	def test_the_two_copies_of_the_banner_helper_are_identical(self) -> None:
+		"""Frappe runs a doctype's script in the global scope, so both define the same global function."""
+		bodies = []
+		for relative in (
+			"btu_core/doctype/btu_configuration/btu_configuration.js",
+			"btu_core/doctype/btu_task/btu_task.js",
+		):
+			script = (BTU_PACKAGE / relative).read_text(encoding="utf-8")
+			start = script.index("function btuStyleBanners")
+			bodies.append(script[start : script.index("\n}\n", start)])
+		self.assertEqual(bodies[0], bodies[1])
+
+	def test_the_form_scripts_declare_no_top_level_const_or_let(self) -> None:
+		"""A script evaluated a second time in one page would throw on redeclaring a const."""
+		for relative in (
+			"btu_core/doctype/btu_configuration/btu_configuration.js",
+			"btu_core/doctype/btu_task/btu_task.js",
+		):
+			with self.subTest(script=relative):
+				script = (BTU_PACKAGE / relative).read_text(encoding="utf-8")
+				self.assertEqual(re.findall(r"(?m)^(?:const|let) \w+", script), [])
 
 	def test_the_in_field_warnings_use_the_same_alert_colors(self) -> None:
 		"""The two places a warning appears must agree: orange is alert-warning, red is alert-danger."""

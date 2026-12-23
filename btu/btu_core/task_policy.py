@@ -29,6 +29,7 @@ A few of BTU's own functions (its sample, smoke-test, report and Run Later Tasks
 from __future__ import annotations
 
 import ast
+import functools
 import importlib.machinery
 import importlib.util
 import json
@@ -271,9 +272,12 @@ def throw_for_user(error: TaskPolicyViolation) -> None:
 
 
 def enforce_function_string(function_string: str | None, policy: TaskPolicy | None = None) -> None:
-	"""Raise TaskPolicyViolation unless the text of ``function_string`` is allowed.
+	"""Raise TaskPolicyViolation unless ``function_string`` is allowed. Nothing is imported or run.
 
-	Call this before importing anything named by the string.
+	The path is judged by where its function is really defined, found by reading source, so a path that
+	is a re-export (``myapp.tasks.nightly``, imported from ``myapp.tasks.impl``) is judged as
+	``myapp.tasks.impl.nightly``. That is the name the Security tab suggests and previews, and the name
+	``enforce_callable`` will compare. Call this before importing anything named by the string.
 	"""
 	policy = policy or current_policy()
 	if not policy.enforced:
@@ -282,8 +286,10 @@ def enforce_function_string(function_string: str | None, policy: TaskPolicy | No
 		raise TaskPolicyViolation(
 			_violation_message(str(function_string), policy, "It is not a dotted module path.")
 		)
-	if not policy.allows(function_string):
-		raise TaskPolicyViolation(_violation_message(function_string, policy))
+	defined_at = resolve_definition(function_string)
+	if not policy.allows(defined_at):
+		detail = f"It is defined at '{_escaped(defined_at)}'." if defined_at != function_string else ""
+		raise TaskPolicyViolation(_violation_message(function_string, policy, detail))
 
 
 def enforce_callable(function_string: str, function: Any, policy: TaskPolicy | None = None) -> None:
@@ -488,16 +494,24 @@ def _import_from_target(spec: Any, node: ast.ImportFrom) -> str | None:
 	return f"{base}.{node.module}" if node.module else base
 
 
-def resolve_definition(path: str, _hops: int = 0) -> str:
+@functools.lru_cache(maxsize=2048)
+def resolve_definition(path: str) -> str:
 	"""Where the function ``path`` names is really defined, by reading source: nothing is imported or run.
 
 	A path can be a re-export: ``myapp.tasks.nightly`` where ``myapp/tasks/__init__.py`` does
 	``from .impl import nightly``. The allow-list judges the function by where it is defined
-	(``myapp.tasks.impl.nightly``), so that is the name to suggest and to preview with. When the
-	answer cannot be found by reading (a compiled module, ``import *``, anything unusual), ``path`` is
-	returned as it was.
+	(``myapp.tasks.impl.nightly``), so that is the name to suggest, to preview with, and to check. When
+	the answer cannot be found by reading (a compiled module, ``import *``, anything unusual), ``path``
+	is returned as it was.
+
+	The answer is cached for the life of the process, like an import is, so a changed re-export is seen
+	after a restart (``bench restart``), the same as any other code change.
 	"""
-	if _hops >= MAX_RESOLVE_HOPS or not _is_dotted_path(path):
+	return _resolve_definition(path, 0)
+
+
+def _resolve_definition(path: str, hops: int) -> str:
+	if hops >= MAX_RESOLVE_HOPS or not _is_dotted_path(path):
 		return path
 	spec, remaining = _locate(path)
 	if spec is None or not remaining:
@@ -512,7 +526,7 @@ def resolve_definition(path: str, _hops: int = 0) -> str:
 	if isinstance(node, ast.ImportFrom) and alias is not None:
 		target = _import_from_target(spec, node)
 		if target:
-			return resolve_definition(".".join([target, alias.name, *remaining[1:]]), _hops + 1)
+			return _resolve_definition(".".join([target, alias.name, *remaining[1:]]), hops + 1)
 	return path  # defined right here (or not something we can follow)
 
 
@@ -556,7 +570,9 @@ def describe_function_string(function_string: str | None) -> dict[str, Any] | No
 		return None
 	policy = current_policy()
 	notice: dict[str, Any] = {}
-	if policy.enforced and not (_is_dotted_path(function_string) and policy.allows(function_string)):
+	if policy.enforced and not (
+		_is_dotted_path(function_string) and policy.allows(resolve_definition(function_string))
+	):
 		notice["blocked"] = True
 	risky = risky_module_for(function_string)
 	if risky and not policy.enforced:
@@ -604,13 +620,13 @@ def _summary(policy: TaskPolicy) -> tuple[str, str, str]:
 		return (
 			STATE_SITE_CONFIG,
 			f"<b>The allow-list is ON, and locked by {_code('site_config.json')}.</b> "
-			f"BTU Tasks can call <i>only</i> functions under {_code('btu')} and the prefixes set there. "
+			f"BTU Tasks can call <i>only</i> BTU's own sample and diagnostic functions and the entries set there. "
 			"<i>Nobody can change this from the Desk.</i>",
 			blocked + extra,
 		)
 	return (
 		STATE_TABLE,
-		f"<b>The allow-list is ON.</b> BTU Tasks can call <i>only</i> functions under {_code('btu')} and "
+		"<b>The allow-list is ON.</b> BTU Tasks can call <i>only</i> BTU's own sample and diagnostic functions and "
 		"the prefixes in the table below.",
 		blocked,
 	)

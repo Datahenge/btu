@@ -57,12 +57,17 @@ everything. BTU warns you if you list one. A trailing `.` or `.*` on an entry is
 
 When a list is in force, BTU checks **twice**:
 
-1. **The text of the path**, before anything is imported. A path outside the list is refused, and its
-   module is never loaded.
+1. **The path**, before anything is imported. It is judged by where its function is really defined,
+   found by reading the source, never by running it: if `myapp.tasks.nightly` is just imported from
+   `myapp.tasks.impl`, it is judged as `myapp.tasks.impl.nightly`. (This is also the name the
+   suggestions offer.) A path outside the list is refused, and its module is not loaded.
 2. **What the function really is.** `myapp.tasks.os.system` starts with an allowed prefix, but it
    resolves to `os.system`, which is really `posix.system`. BTU refuses it. This check uses the
    function's full name, so an entry for one exact function works, and for the same reason allowing
    `os` alone does not allow `os.getcwd` (it is `posix.getcwd`); you would list both.
+
+If a function is wrapped by a decorator that does not use `functools.wraps`, BTU sees the decorator's
+inner function, not yours, and refuses it. Decorate with `functools.wraps`.
 
 The checks run when a Task is **saved**, when it is run from the **web server**, and every time a
 **worker** runs it. A Task saved *before* you turned the list on is still checked when it runs.

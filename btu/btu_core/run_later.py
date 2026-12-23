@@ -15,6 +15,7 @@ import redis
 
 # Custom Apps
 from btu import get_system_datetime_now
+from btu.btu_core import task_policy
 from btu.btu_core.doctype.btu_task.btu_task import create_and_run_one_shot
 from btu.btu_core.form_options import validate_rq_queue_name
 from btu.temporal import datetime_to_iso_string, validate_datatype
@@ -212,6 +213,13 @@ def _run_tasks_from_redis_database() -> None:
 				queue_name=data.get("target_queue"),
 			)
 			redis_conn.delete(key)  # remove the key from the "To Do" list
+		except task_policy.TaskPolicyViolation as ex:
+			# Retrying cannot succeed until the allow-list changes. Keep the entry (it is the user's request),
+			# but stop polling it: the poller only looks at entries whose status is "pending".
+			frappe.logger("btu").error(
+				"Run Later entry %s refused by the allow-list; not retrying: %s", key, ex
+			)
+			redis_conn.hset(key, mapping={"status": "refused", "last_result": str(ex)})
 		except Exception as ex:
 			frappe.logger("btu").error("Error in _run_tasks_from_redis_database() for key %s: %s", key, ex)
 

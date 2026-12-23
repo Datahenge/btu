@@ -2,7 +2,7 @@
 
 // The text beside one suggestion: the exact function, then which Tasks call it.
 // MultiCheck puts a label into the page as HTML, so every value is escaped.
-const BTU_SHOWN_TASKS = 3;
+var BTU_SHOWN_TASKS = 3;  // var, not const: a script evaluated twice must not redeclare it
 function btuDescribeSuggestion(each) {
 	const esc = frappe.utils.escape_html;
 	const shown = (each.tasks || []).slice(0, BTU_SHOWN_TASKS).map(esc);
