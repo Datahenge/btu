@@ -1017,7 +1017,7 @@ class TestPolicyWarnings(unittest.TestCase):
 		two = task_policy._warnings(UNRESTRICTED, "u", [("T1", "os.system"), ("T2", "shutil.rmtree")], [])[
 			-1
 		]["html"]
-		self.assertIn("1 Task call functions", one)
+		self.assertIn("1 Task calls a function that can run", one)
 		self.assertIn("2 Tasks call functions", two)
 
 	def test_a_long_list_of_risky_tasks_is_cut_short_and_says_so(self) -> None:

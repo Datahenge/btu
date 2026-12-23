@@ -397,14 +397,14 @@ def _warnings(
 		shown = "".join(
 			f"<li>{_escaped(name)}: {_code(text)}</li>" for name, text in risky[: MAX_TASKS_SHOWN * 2]
 		)
+		who = "1 Task calls a function" if len(risky) == 1 else f"{len(risky)} Tasks call functions"
 		more = len(risky) - MAX_TASKS_SHOWN * 2
 		tail = f"<li><i>and {more} more</i></li>" if more > 0 else ""
 		found.append(
 			{
 				"code": "risky_tasks",
 				"severity": "orange",
-				"html": f"<b>{len(risky)} Task{'s' if len(risky) != 1 else ''} call functions that can run "
-				f"commands or change files:</b><ul>{shown}{tail}</ul>",
+				"html": f"<b>{who} that can run commands or change files:</b><ul>{shown}{tail}</ul>",
 			}
 		)
 	for problem in policy.problems:
