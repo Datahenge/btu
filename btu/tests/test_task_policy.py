@@ -1157,6 +1157,56 @@ class TestPolicyWarnings(unittest.TestCase):
 		self.assertIn("&lt;img", open_site[0]["html"])
 
 
+class TestWarningPlacement(unittest.TestCase):
+	"""Each warning is written twice: a short line for the top of the form, and full text beside its field."""
+
+	def _by_code(self, policy: TaskPolicy, user="Administrator", rows=(), outside=()) -> dict[str, dict]:
+		found = task_policy._warnings(policy, user, list(rows), list(outside))
+		return {each["code"]: each for each in found}
+
+	def test_every_warning_has_a_field_a_short_line_and_full_text(self) -> None:
+		bad = TaskPolicy(("a",), SOURCE_SITE_CONFIG, problems=("oops",))
+		found = self._by_code(UNRESTRICTED, rows=[("T1", "os.system")], outside=["zzz"])
+		found.update(self._by_code(bad))
+		self.assertEqual(
+			set(found), {"open", "administrator", "risky_tasks", "outside_site_config", "problem"}
+		)
+		for code, warning in found.items():
+			with self.subTest(code=code):
+				for key in ("severity", "field", "short", "html"):
+					self.assertTrue(warning[key], key)
+
+	def test_each_warning_is_shown_beside_the_field_it_is_about(self) -> None:
+		found = self._by_code(UNRESTRICTED, rows=[("T1", "os.system")])
+		self.assertEqual(found["administrator"]["field"], task_policy.USER_FIELD_WARNING)
+		self.assertEqual(found["open"]["field"], task_policy.TABLE_FIELD_WARNING)
+		self.assertEqual(found["risky_tasks"]["field"], task_policy.TABLE_FIELD_WARNING)
+		outside = self._by_code(_policy("a"), "u", outside=["zzz"])
+		self.assertEqual(outside["outside_site_config"]["field"], task_policy.TABLE_FIELD_WARNING)
+		problem = self._by_code(TaskPolicy((), SOURCE_SITE_CONFIG, problems=("bad",)), "u")
+		self.assertEqual(problem["problem"]["field"], task_policy.SUMMARY_FIELD_WARNING)
+
+	def test_the_administrator_text_beside_its_field_says_here_and_the_banner_says_where(self) -> None:
+		warning = self._by_code(_policy("a"))["administrator"]
+		self.assertIn("here", warning["html"])
+		self.assertNotIn("Misc tab", warning["html"])
+		self.assertIn("Misc tab", warning["short"])
+
+	def test_the_banner_line_is_one_line_with_no_list(self) -> None:
+		warning = self._by_code(UNRESTRICTED, rows=[("T1", "os.system"), ("T2", "os.getcwd")])["risky_tasks"]
+		self.assertNotIn("<ul>", warning["short"])
+		self.assertIn("<ul>", warning["html"])
+		self.assertIn("2 Tasks call functions", warning["short"])
+
+	def test_the_short_form_is_escaped_too(self) -> None:
+		nasty = "<img src=x onerror=alert(1)>"
+		policy = TaskPolicy(("a",), SOURCE_SITE_CONFIG, problems=(nasty,))
+		for warning in task_policy._warnings(policy, nasty, [(nasty, "os.system")], [nasty]):
+			with self.subTest(code=warning["code"]):
+				self.assertNotIn("<img", warning["short"])
+				self.assertNotIn("<img", warning["html"])
+
+
 class TestPolicyStatusForTheTab(unittest.TestCase):
 	def _status(self, policy: TaskPolicy, user="ops@example.com", rows=()):
 		database = mock.MagicMock()
@@ -1568,7 +1618,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn("btu.btu_core.task_policy.preview_task_prefixes", script)
 		self.assertIn("btu_task_policy", script)
 
-	def test_the_security_tab_is_laid_out_as_summary_then_warnings_then_the_table(self) -> None:
+	def test_the_security_tab_is_a_summary_table_then_the_prefixes_with_their_warnings(self) -> None:
 		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
 		order = document["field_order"]
 		tab = order.index("security_tab")
@@ -1578,15 +1628,32 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 				"security_tab",
 				"sb_task_policy",
 				"task_policy_html",
-				"sb_task_warnings",
-				"task_warnings_html",
 				"sb_task_prefixes",
+				"task_prefixes_warnings_html",
 				"btn_suggest_task_prefixes",
 				"allowed_task_prefixes",
 			],
 		)
-		labels = {each["fieldname"]: each.get("label") for each in document["fields"]}
-		self.assertEqual(labels["sb_task_warnings"], "Warnings for the Current Configuration")
+		for gone in ("sb_task_warnings", "task_warnings_html"):
+			self.assertNotIn(
+				gone, order
+			)  # warnings live beside their fields now, not in a section of their own
+
+	def test_the_administrator_warning_sits_right_after_the_field_it_is_about(self) -> None:
+		order = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")["field_order"]
+		at = order.index("scheduled_task_user")
+		self.assertEqual(order[at + 1], "scheduled_task_user_warning_html")
+
+	def test_every_warning_is_aimed_at_a_field_that_exists_and_is_an_html_slot(self) -> None:
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		fields = {each["fieldname"]: each for each in document["fields"]}
+		for name in (
+			task_policy.TABLE_FIELD_WARNING,
+			task_policy.USER_FIELD_WARNING,
+			task_policy.SUMMARY_FIELD_WARNING,
+		):
+			with self.subTest(field=name):
+				self.assertEqual(fields[name]["fieldtype"], "HTML")
 
 	def test_the_fields_that_need_explaining_have_a_documentation_link_and_an_info_popover(self) -> None:
 		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
@@ -1620,26 +1687,64 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		)
 		for name in (
 			"function btuPolicySummaryHtml",
-			"function btuPolicyWarningsHtml",
+			"function btuWarningBlocks",
 			"function btuRender",
 			"function btuValues",
 		):
 			self.assertIn(name, script)
-		self.assertIn("These warnings are worked out from the configuration shown above", script)
-		self.assertIn("No warnings.", script)
 		self.assertIn("alert-danger", script)
 
-	def test_the_top_of_the_form_gets_a_count_and_a_link_not_the_whole_list(self) -> None:
+	def test_the_summary_is_one_table_with_an_on_off_column_and_nothing_else(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("function btuPolicySummaryHtml")
+		body = script[start : script.index("\n}\n", start)]
+		for heading in ("On/Off", "Where the list is set", "Current value"):
+			self.assertIn(f"__('{heading}')", body)
+		self.assertNotIn("Who can change it", script)
+		self.assertNotIn("policy.headline", script)  # the two summary paragraphs are gone from the tab
+		self.assertNotIn("policy.explanation", script)
+		self.assertIn("__('Yes')", body)
+		self.assertIn("__('None')", body)
+		for gone in (
+			"Warnings for the Current Configuration",
+			"These warnings are worked out",
+			"No warnings.",
+		):
+			self.assertNotIn(gone, script)
+
+	def test_the_security_tab_headings_are_bigger_and_bold(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("frappe.dom.set_style(")
+		css = script[start : script.index("'btu-security-headings'", start)]
+		self.assertIn('[data-fieldname="sb_task_policy"] .section-head', css)
+		self.assertIn('[data-fieldname="sb_task_prefixes"] .section-head', css)
+		self.assertIn("font-weight: 700", css)
+		self.assertIn("font-size:", css)
+
+	def test_the_top_of_the_form_shows_each_warning_with_a_link_to_its_field(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
 		start = script.index("show_security_banner: function")
 		body = script[start : script.index("\n\n\t,", start)]
-		self.assertIn("policy.warning_count", body)
+		self.assertIn("for (const warning of policy.warnings", body)
+		self.assertIn("warning.short", body)
 		self.assertIn("frm.set_intro(", body)
-		self.assertIn("'orange'", body)
-		self.assertIn("frm.scroll_to_field('task_warnings_html')", body)
-		self.assertNotIn("policy.warnings", body)
+		self.assertIn("warning.severity === 'red' ? 'red' : 'orange'", body)
+		self.assertIn("frm.scroll_to_field(", body)
+		self.assertIn("data-field", body)
+
+	def test_each_warning_is_also_drawn_beside_its_field(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		for field in ("task_prefixes_warnings_html", "scheduled_task_user_warning_html"):
+			self.assertIn(f"btuRender(frm, '{field}', btuWarningBlocks(policy, '{field}'))", script)
+		self.assertIn("btuWarningBlocks(policy, 'task_policy_html')", script)
 
 	def test_the_toolbar_has_its_own_button_for_the_site_config_list(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(

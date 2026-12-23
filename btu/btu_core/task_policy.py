@@ -336,6 +336,11 @@ def describe_function_string(function_string: str | None) -> dict[str, Any] | No
 	return notice or None
 
 
+# Where each warning is shown, next to the DocField it is about.
+TABLE_FIELD_WARNING = "task_prefixes_warnings_html"
+USER_FIELD_WARNING = "scheduled_task_user_warning_html"
+SUMMARY_FIELD_WARNING = "task_policy_html"
+
 STATE_OFF = "off"
 STATE_TABLE = "table"
 STATE_SITE_CONFIG = "site_config"
@@ -386,18 +391,25 @@ def _summary(policy: TaskPolicy) -> tuple[str, str, str]:
 def _warnings(
 	policy: TaskPolicy, scheduled_user: str, rows: list[tuple[str, str]], outside: list[str]
 ) -> list[dict[str, str]]:
-	"""The warnings that apply to the current configuration. Each is ``{code, severity, html}``.
+	"""The warnings that apply to the current configuration.
 
-	Values that come from users (a Task's path, a site_config.json entry) are escaped.
+	Each is ``{code, severity, field, short, html}``. ``short`` is one line for the banner at the top of
+	the form. ``html`` is the fuller text shown beside ``field``, the DocField it is about. Values that
+	come from users (a Task's path, a site_config.json entry) are escaped.
 	"""
 	found: list[dict[str, str]] = []
 	if not policy.enforced:
+		text = (
+			f"<b>Anyone who can write a BTU Task can run any code the workers can</b>, as "
+			f"<b>{_escaped(scheduled_user)}</b>."
+		)
 		found.append(
 			{
 				"code": "open",
 				"severity": "orange",
-				"html": f"<b>Anyone who can write a BTU Task can run any code the workers can</b>, as "
-				f"<b>{_escaped(scheduled_user)}</b>. Restrict which functions Tasks may call.",
+				"field": TABLE_FIELD_WARNING,
+				"short": f"{text} The allow-list is off.",
+				"html": f"{text} Restrict which functions Tasks may call.",
 			}
 		)
 	if scheduled_user == "Administrator":
@@ -405,8 +417,11 @@ def _warnings(
 			{
 				"code": "administrator",
 				"severity": "orange",
-				"html": "<b>Scheduled Tasks run as Administrator.</b> Create a dedicated, low-privilege user "
-				"and choose it in <i>Run Scheduled Tasks As</i> (Misc tab).",
+				"field": USER_FIELD_WARNING,
+				"short": "<b>Scheduled Tasks run as Administrator.</b> Choose a dedicated, low-privilege user "
+				"in <i>Run Scheduled Tasks As</i> (Misc tab).",
+				"html": "<b>Scheduled Tasks run as Administrator.</b> Choose a dedicated, low-privilege user "
+				"here.",
 			}
 		)
 	risky = [(name, text) for name, text in rows if risky_module_for(text)]
@@ -414,26 +429,41 @@ def _warnings(
 		shown = "".join(
 			f"<li>{_escaped(name)}: {_code(text)}</li>" for name, text in risky[: MAX_TASKS_SHOWN * 2]
 		)
-		who = "1 Task calls a function" if len(risky) == 1 else f"{len(risky)} Tasks call functions"
 		more = len(risky) - MAX_TASKS_SHOWN * 2
 		tail = f"<li><i>and {more} more</i></li>" if more > 0 else ""
+		who = "1 Task calls a function" if len(risky) == 1 else f"{len(risky)} Tasks call functions"
 		found.append(
 			{
 				"code": "risky_tasks",
 				"severity": "orange",
+				"field": TABLE_FIELD_WARNING,
+				"short": f"<b>{who} that can run commands or change files.</b>",
 				"html": f"<b>{who} that can run commands or change files:</b><ul>{shown}{tail}</ul>",
 			}
 		)
 	for problem in policy.problems:
-		found.append({"code": "problem", "severity": "red", "html": _escaped(problem)})
+		found.append(
+			{
+				"code": "problem",
+				"severity": "red",
+				"field": SUMMARY_FIELD_WARNING,
+				"short": _escaped(problem),
+				"html": _escaped(problem),
+			}
+		)
 	if outside:
+		listed = ", ".join(_code(each) for each in outside)
+		text = (
+			f"<b>These table rows are not covered by the </b>{_code('site_config.json')} list, so "
+			f"<b>nothing under them can run</b>: {listed}"
+		)
 		found.append(
 			{
 				"code": "outside_site_config",
 				"severity": "orange",
-				"html": "<b>These table rows are not covered by the </b>"
-				f"{_code('site_config.json')} list, so <b>nothing under them can run</b>: "
-				+ ", ".join(_code(each) for each in outside),
+				"field": TABLE_FIELD_WARNING,
+				"short": text,
+				"html": text,
 			}
 		)
 	return found

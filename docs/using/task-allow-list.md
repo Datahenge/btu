@@ -141,9 +141,10 @@ If `site_config.json` already sets a list, the dialog says so: running the comma
 
 ## Warnings
 
-The Security tab has a section called **Warnings for the Current Configuration**. It is worked out from
-the configuration shown above it, and changes when that does. When there is at least one warning, the
-top of BTU Configuration shows a count and a link to the Security tab.
+BTU shows each warning in **two places**: in full at the **top of BTU Configuration**, with the other
+warnings (each has a **Go to it** link), and **beside the field it is about**. The Administrator
+warning sits next to *Run Scheduled Tasks As*; the others sit above the *Allowed Task Prefixes*
+table. They are worked out from the current configuration and change when it does.
 
 | Warning | When | What to do |
 |---------|------|------------|

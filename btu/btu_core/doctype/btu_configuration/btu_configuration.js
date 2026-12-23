@@ -34,37 +34,45 @@ function btuValues(prefixes, none_text) {
 		: `<i class="text-muted">${none_text}</i>`;
 }
 
+function btuWarningBlocks(policy, fieldname) {
+	// The warnings that belong beside one DocField. Red is something broken, orange something to consider.
+	return (policy.warnings || [])
+		.filter((warning) => warning.field === fieldname)
+		.map((warning) => `<div class="alert ${warning.severity === 'red' ? 'alert-danger' : 'alert-warning'}">${warning.html}</div>`)
+		.join('');
+}
+
 function btuPolicySummaryHtml(policy) {
-	// The two sentences first, then a small table that shows where the list comes from.
+	// One small table: is a list set in each place, where, and what it says.
+	const esc = frappe.utils.escape_html;
+	const state = (prefixes) => `<b>${prefixes && prefixes.length ? __('Yes') : __('None')}</b>`;
 	const site_config_value = policy.site_config_prefixes === null
 		? `<i class="text-muted">${__('not set')}</i>`
 		: btuValues(policy.site_config_prefixes, __('empty'));
 	const rows = [
-		[`<code>site_config.json</code><br><span class="text-muted"><i>${__('key')} <code>${frappe.utils.escape_html(policy.site_config_key)}</code></i></span>`,
-			__('Whoever can edit files on the server'), site_config_value],
-		[`${__('The table below')}<br><span class="text-muted"><i>${__('Allowed Task Prefixes')}</i></span>`,
-			__('Any System Manager'), btuValues(policy.table_prefixes, __('empty'))],
-		[`<b>${__('Always allowed')}</b>`, `<i>${__('Nobody can remove it')}</i>`, btuValues(policy.built_in_prefixes, '')],
+		[state(policy.site_config_prefixes),
+			`<code>site_config.json</code><br><span class="text-muted"><i>${__('key')} <code>${esc(policy.site_config_key)}</code></i></span>`,
+			site_config_value],
+		[state(policy.table_prefixes),
+			`${__('The table below')}<br><span class="text-muted"><i>${__('Allowed Task Prefixes')}</i></span>`,
+			btuValues(policy.table_prefixes, __('empty'))],
+		[`<b>${__('Always')}</b>`, `<b>${__('Always allowed')}</b>`, btuValues(policy.built_in_prefixes, '')],
 	];
 	const body = rows.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td></tr>`).join('');
-	return `<div style="font-size: var(--text-lg); margin-bottom: 4px;">${policy.headline}</div>` +
-		`<div style="margin-bottom: 12px;">${policy.explanation}</div>` +
-		`<table class="table table-bordered table-sm" style="max-width: 760px;">` +
-		`<thead><tr><th>${__('Where the list is set')}</th><th>${__('Who can change it')}</th><th>${__('Current value')}</th></tr></thead>` +
-		`<tbody>${body}</tbody></table>`;
+	return `<table class="table table-bordered table-sm" style="max-width: 760px;">` +
+		`<thead><tr><th>${__('On/Off')}</th><th>${__('Where the list is set')}</th><th>${__('Current value')}</th></tr></thead>` +
+		`<tbody>${body}</tbody></table>` +
+		btuWarningBlocks(policy, 'task_policy_html');
 }
 
-function btuPolicyWarningsHtml(policy) {
-	// Each warning is one block; red for something that is broken, orange for something to consider.
-	const intro = `<p class="text-muted"><i>${__('These warnings are worked out from the configuration shown above, and change when it does.')}</i></p>`;
-	if (!policy.warnings || !policy.warnings.length) {
-		return intro + `<div class="alert alert-success"><b>${__('No warnings.')}</b> ${__('The current configuration has nothing to flag.')}</div>`;
+// The Security tab's section headings are the tab's real headings: make them bigger and bold.
+frappe.dom.set_style(`
+	.form-layout [data-fieldname="sb_task_policy"] .section-head,
+	.form-layout [data-fieldname="sb_task_prefixes"] .section-head {
+		font-size: var(--text-2xl, 1.25rem);
+		font-weight: 700;
 	}
-	const blocks = policy.warnings.map((warning) =>
-		`<div class="alert ${warning.severity === 'red' ? 'alert-danger' : 'alert-warning'}">${warning.html}</div>`
-	).join('');
-	return intro + blocks;
-}
+`, 'btu-security-headings');
 
 // Copyright (c) 2021-2026, Datahenge LLC and contributors
 // For license information, please see license.txt
@@ -136,33 +144,30 @@ frappe.ui.form.on('BTU Configuration', {
 	}
 
 	,show_task_policy: function (frm) {
-		// Security tab: what the allow-list is doing, where it is set, and what to watch out for.
+		// Security tab: where the list is set. Each warning is shown beside the DocField it is about,
+		// and in full at the top of the form.
 		const policy = (frm.doc.__onload || {}).btu_task_policy;
 		if (!policy) {
 			return;
 		}
 		btuRender(frm, 'task_policy_html', btuPolicySummaryHtml(policy));
-		btuRender(frm, 'task_warnings_html', btuPolicyWarningsHtml(policy));
+		btuRender(frm, 'task_prefixes_warnings_html', btuWarningBlocks(policy, 'task_prefixes_warnings_html'));
+		btuRender(frm, 'scheduled_task_user_warning_html', btuWarningBlocks(policy, 'scheduled_task_user_warning_html'));
 		frm.events.show_security_banner(frm, policy);
 	}
 
 	,show_security_banner: function (frm, policy) {
-		// The same warnings are listed under "Warnings for the Current Configuration" on the Security tab.
-		// Here, at the top of the form with the other warnings, only the count and a way to get there.
-		if (!policy.warning_count) {
-			return;
+		// The warnings, up top with the other warnings: one block each, with a link to its field.
+		for (const warning of policy.warnings || []) {
+			const color = warning.severity === 'red' ? 'red' : 'orange';
+			frm.set_intro(
+				`${warning.short} <a href="#" class="btu-go-to-field" data-field="${frappe.utils.escape_html(warning.field)}">${__('Go to it')}</a>`,
+				color
+			);
 		}
-		const how_many = policy.warning_count == 1
-			? __('1 warning')
-			: __('{0} warnings', [policy.warning_count]);
-		frm.set_intro(
-			`<b>${__('Security:')}</b> ${how_many} ${__('about which functions BTU Tasks may call.')} ` +
-			`<a href="#" class="btu-open-security">${__('See the Security tab')}</a>`,
-			'orange'
-		);
-		frm.layout.message.find('.btu-open-security').off('click').on('click', (event) => {
+		frm.layout.message.find('.btu-go-to-field').off('click').on('click', (event) => {
 			event.preventDefault();
-			frm.scroll_to_field('task_warnings_html');
+			frm.scroll_to_field($(event.currentTarget).data('field'));
 		});
 	}
 

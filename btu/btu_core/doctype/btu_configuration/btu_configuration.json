@@ -30,15 +30,15 @@
   "queue_name",
   "max_task_duration",
   "scheduled_task_user",
+  "scheduled_task_user_warning_html",
   "repeat_log_in_stdout",
   "sb_advanced_logging",
   "create_in_progress_logs",
   "security_tab",
   "sb_task_policy",
   "task_policy_html",
-  "sb_task_warnings",
-  "task_warnings_html",
   "sb_task_prefixes",
+  "task_prefixes_warnings_html",
   "btn_suggest_task_prefixes",
   "allowed_task_prefixes"
  ],
@@ -229,19 +229,19 @@
    "documentation_url": "https://btu.datahenge.com/using/task-allow-list/#how-the-list-works"
   },
   {
-   "fieldname": "sb_task_warnings",
-   "fieldtype": "Section Break",
-   "label": "Warnings for the Current Configuration"
-  },
-  {
-   "fieldname": "task_warnings_html",
-   "fieldtype": "HTML",
-   "label": "Warnings"
-  },
-  {
    "fieldname": "sb_task_prefixes",
    "fieldtype": "Section Break",
    "label": "Allowed Task Prefixes"
+  },
+  {
+   "fieldname": "task_prefixes_warnings_html",
+   "fieldtype": "HTML",
+   "label": "Allow-List Warnings"
+  },
+  {
+   "fieldname": "scheduled_task_user_warning_html",
+   "fieldtype": "HTML",
+   "label": "Run Scheduled Tasks As Warning"
   }
  ],
  "hide_toolbar": 1,
