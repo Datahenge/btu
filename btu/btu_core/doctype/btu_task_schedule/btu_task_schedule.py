@@ -132,7 +132,7 @@ class BTUTaskSchedule(Document):  # pylint: disable=too-many-instance-attributes
 		"""Return the linked BTU Task document."""
 		return frappe.get_doc("BTU Task", self.task)
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def button_test_email_via_log(self) -> None:
 		"""Write a temporary Task Log to trigger test emails, then delete it."""
 		# Reloads from the database first: self.task must not come from the request.

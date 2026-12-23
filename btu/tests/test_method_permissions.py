@@ -225,6 +225,17 @@ class TestGuardedMethods(unittest.TestCase):
 		"""The unguarded method must not be reachable over HTTP."""
 		self.assertNotIn(BTUTask.run_task_on_webserver, frappe.whitelisted)
 
+	def test_state_changing_buttons_accept_post_only(self) -> None:
+		"""A GET request carries no CSRF token check, so these actions must be POST-only."""
+		for method in (
+			BTUTask.revert_to_draft,
+			BTUTask.btn_run_on_webserver,
+			BTUTask.btn_push_into_queue,
+			BTUTaskSchedule.button_test_email_via_log,
+		):
+			with self.subTest(method=method.__qualname__):
+				self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[method], ["POST"])
+
 	def test_revert_to_draft_refuses_without_permission(self) -> None:
 		"""Unlocking a task writes with db.set_value, which skips permissions: guard it first."""
 		task = mock.MagicMock()

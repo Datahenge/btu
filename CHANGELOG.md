@@ -4,6 +4,12 @@ All notable changes to Background Tasks Unleashed (BTU) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- **The BTU Task and BTU Task Schedule buttons accept POST only.** **Run on Web Server**, **Run via RQ Worker**, **Unlock (revert to Draft)** and **Test Email** were callable with GET, which Frappe's CSRF check does not cover. The form buttons already send POST, so nothing changes for users.
+
 ## [16.2.1] - 2026-12-23
 
 Permission checks on BTU Task and BTU Task Schedule actions. No schema changes.
