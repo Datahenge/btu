@@ -53,10 +53,8 @@ function btuPolicySummaryHtml(policy) {
 		[state(policy.site_config_prefixes),
 			`<code>site_config.json</code><br><span class="text-muted"><i>${__('key')} <code>${esc(policy.site_config_key)}</code></i></span>`,
 			site_config_value],
-		[state(policy.table_prefixes),
-			`${__('The table below')}<br><span class="text-muted"><i>${__('Allowed Task Prefixes')}</i></span>`,
-			btuValues(policy.table_prefixes, __('empty'))],
-		[`<b>${__('Always')}</b>`, `<b>${__('Always allowed')}</b>`, btuValues(policy.built_in_prefixes, '')],
+		[state(policy.table_prefixes), __('See table below'), btuValues(policy.table_prefixes, __('empty'))],
+		[`<b>${__('Always')}</b>`, __('Always allowed'), btuValues(policy.built_in_prefixes, '')],
 	];
 	const body = rows.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td></tr>`).join('');
 	return `<table class="table table-bordered table-sm" style="max-width: 760px;">` +
@@ -157,17 +155,30 @@ frappe.ui.form.on('BTU Configuration', {
 	}
 
 	,show_security_banner: function (frm, policy) {
-		// The warnings, up top with the other warnings: one block each, with a link to its field.
+		// The warnings, up top with the other warnings: one block each, with a link to what it is about:
+		// the actual Task(s), or the setting.
+		const esc = frappe.utils.escape_html;
 		for (const warning of policy.warnings || []) {
 			const color = warning.severity === 'red' ? 'red' : 'orange';
+			const tasks = warning.tasks || [];
+			const link = tasks.length
+				? (tasks.length == 1 ? __('Go to the Task') : __('Go to the Tasks'))
+				: __('Go to it');
 			frm.set_intro(
-				`${warning.short} <a href="#" class="btu-go-to-field" data-field="${frappe.utils.escape_html(warning.field)}">${__('Go to it')}</a>`,
+				`${warning.short} <a href="#" class="btu-go-to" data-goto="${esc(warning.goto || '')}" data-tasks="${esc(JSON.stringify(tasks))}">${link}</a>`,
 				color
 			);
 		}
-		frm.layout.message.find('.btu-go-to-field').off('click').on('click', (event) => {
+		frm.layout.message.find('.btu-go-to').off('click').on('click', (event) => {
 			event.preventDefault();
-			frm.scroll_to_field($(event.currentTarget).data('field'));
+			const tasks = JSON.parse($(event.currentTarget).attr('data-tasks') || '[]');
+			if (tasks.length == 1) {
+				frappe.set_route('Form', 'BTU Task', tasks[0]);
+			} else if (tasks.length) {
+				frappe.set_route('List', 'BTU Task', {name: ['in', tasks]});
+			} else {
+				frm.scroll_to_field($(event.currentTarget).attr('data-goto'));
+			}
 		});
 	}
 

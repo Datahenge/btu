@@ -1165,7 +1165,7 @@ class TestWarningPlacement(unittest.TestCase):
 		found = task_policy._warnings(policy, user, list(rows), list(outside))
 		return {each["code"]: each for each in found}
 
-	def test_every_warning_has_a_field_a_short_line_and_full_text(self) -> None:
+	def test_every_warning_has_a_short_line_and_somewhere_to_send_the_reader(self) -> None:
 		bad = TaskPolicy(("a",), SOURCE_SITE_CONFIG, problems=("oops",))
 		found = self._by_code(UNRESTRICTED, rows=[("T1", "os.system")], outside=["zzz"])
 		found.update(self._by_code(bad))
@@ -1174,18 +1174,44 @@ class TestWarningPlacement(unittest.TestCase):
 		)
 		for code, warning in found.items():
 			with self.subTest(code=code):
-				for key in ("severity", "field", "short", "html"):
+				for key in ("severity", "short"):
 					self.assertTrue(warning[key], key)
+				self.assertTrue(warning["goto"] or warning["tasks"], "the banner link needs a target")
+				if warning["field"]:
+					self.assertTrue(warning["html"], "a warning drawn beside a field needs its text")
 
 	def test_each_warning_is_shown_beside_the_field_it_is_about(self) -> None:
 		found = self._by_code(UNRESTRICTED, rows=[("T1", "os.system")])
 		self.assertEqual(found["administrator"]["field"], task_policy.USER_FIELD_WARNING)
-		self.assertEqual(found["open"]["field"], task_policy.TABLE_FIELD_WARNING)
 		self.assertEqual(found["risky_tasks"]["field"], task_policy.TABLE_FIELD_WARNING)
 		outside = self._by_code(_policy("a"), "u", outside=["zzz"])
 		self.assertEqual(outside["outside_site_config"]["field"], task_policy.TABLE_FIELD_WARNING)
 		problem = self._by_code(TaskPolicy((), SOURCE_SITE_CONFIG, problems=("bad",)), "u")
 		self.assertEqual(problem["problem"]["field"], task_policy.SUMMARY_FIELD_WARNING)
+
+	def test_the_allow_list_is_off_warning_is_only_in_the_banner(self) -> None:
+		"""The summary table already says so, so it is not repeated beside the table."""
+		warning = self._by_code(UNRESTRICTED)["open"]
+		self.assertEqual(warning["field"], "")
+		self.assertEqual(warning["html"], "")
+		self.assertEqual(warning["goto"], "allowed_task_prefixes")
+
+	def test_the_banner_link_for_risky_tasks_opens_the_tasks_themselves(self) -> None:
+		warning = self._by_code(
+			UNRESTRICTED, rows=[("T1", "os.system"), ("T2", "platform.node"), ("T3", "shutil.rmtree")]
+		)["risky_tasks"]
+		self.assertEqual(warning["tasks"], ["T1", "T3"])
+		self.assertEqual(warning["goto"], "")
+
+	def test_the_links_to_tasks_are_bounded(self) -> None:
+		rows = [(f"T{i}", "os.system") for i in range(500)]
+		warning = self._by_code(UNRESTRICTED, rows=rows)["risky_tasks"]
+		self.assertEqual(len(warning["tasks"]), task_policy.MAX_TASKS_LINKED)
+
+	def test_the_other_warnings_link_to_a_setting_not_to_tasks(self) -> None:
+		found = self._by_code(UNRESTRICTED)
+		self.assertEqual(found["administrator"]["goto"], "scheduled_task_user")
+		self.assertEqual(found["administrator"]["tasks"], [])
 
 	def test_the_administrator_text_beside_its_field_says_here_and_the_banner_says_where(self) -> None:
 		warning = self._by_code(_policy("a"))["administrator"]
@@ -1198,12 +1224,11 @@ class TestWarningPlacement(unittest.TestCase):
 		for user in ("Administrator", "ops@example.com"):
 			warning = self._by_code(UNRESTRICTED, user)["open"]
 			with self.subTest(user=user):
-				for text in (warning["short"], warning["html"]):
-					self.assertIn("The allow-list is off.", text)
-					self.assertIn("<i>any</i> Python function", text)
-					self.assertNotIn("Administrator", text)
-					self.assertNotIn(user, text)
-					self.assertNotIn("as <b>", text)
+				self.assertIn("The allow-list is off.", warning["short"])
+				self.assertIn("<i>any</i> Python function", warning["short"])
+				self.assertNotIn("Administrator", warning["short"])
+				self.assertNotIn(user, warning["short"])
+				self.assertNotIn("as <b>", warning["short"])
 
 	def test_the_banner_line_is_one_line_with_no_list(self) -> None:
 		warning = self._by_code(UNRESTRICTED, rows=[("T1", "os.system"), ("T2", "os.getcwd")])["risky_tasks"]
@@ -1707,6 +1732,17 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 			self.assertIn(name, script)
 		self.assertIn("alert-danger", script)
 
+	def test_the_table_row_says_see_table_below_and_always_allowed_is_not_bold(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("function btuPolicySummaryHtml")
+		body = script[start : script.index("\n}\n", start)]
+		self.assertIn("__('See table below')", body)
+		self.assertNotIn("__('The table below')", body)
+		self.assertIn("__('Always allowed')", body)
+		self.assertNotIn("<b>${__('Always allowed')}</b>", body)
+
 	def test_the_summary_is_one_table_with_an_on_off_column_and_nothing_else(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
@@ -1738,7 +1774,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn("font-weight: 700", css)
 		self.assertIn("font-size:", css)
 
-	def test_the_top_of_the_form_shows_each_warning_with_a_link_to_its_field(self) -> None:
+	def test_the_top_of_the_form_shows_each_warning_with_a_link_to_what_it_is_about(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
@@ -1748,8 +1784,13 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn("warning.short", body)
 		self.assertIn("frm.set_intro(", body)
 		self.assertIn("warning.severity === 'red' ? 'red' : 'orange'", body)
+		# a link to the actual Task(s) when the warning is about Tasks, otherwise to the setting
+		self.assertIn("frappe.set_route('Form', 'BTU Task', tasks[0])", body)
+		self.assertIn("frappe.set_route('List', 'BTU Task', {name: ['in', tasks]})", body)
+		self.assertIn("__('Go to the Task')", body)
+		self.assertIn("__('Go to the Tasks')", body)
 		self.assertIn("frm.scroll_to_field(", body)
-		self.assertIn("data-field", body)
+		self.assertIn("data-tasks", body)
 
 	def test_each_warning_is_also_drawn_beside_its_field(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(

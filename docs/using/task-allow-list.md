@@ -142,10 +142,12 @@ If `site_config.json` already sets a list, the dialog says so: running the comma
 
 ## Warnings
 
-BTU shows each warning in **two places**: in full at the **top of BTU Configuration**, with the other
-warnings (each has a **Go to it** link), and **beside the field it is about**. The Administrator
-warning sits next to *Run Scheduled Tasks As*; the others sit above the *Allowed Task Prefixes*
-table. They are worked out from the current configuration and change when it does.
+BTU shows warnings at the **top of BTU Configuration**, with the other warnings, and again **beside
+the field they are about**. The Administrator warning sits next to *Run Scheduled Tasks As*; the
+others sit above the *Allowed Task Prefixes* table. ("The allow-list is off" appears only at the top,
+because the summary table already shows it.) Each warning at the top has a link: the one about risky
+Tasks opens **the Tasks themselves**, and the others go to the setting. Warnings are worked out from
+the current configuration and change when it does.
 
 | Warning | When | What to do |
 |---------|------|------------|

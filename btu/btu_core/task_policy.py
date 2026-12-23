@@ -73,6 +73,7 @@ RISKY_MODULES: frozenset[str] = frozenset(
 
 SUGGESTION_SEGMENTS = 2  # "myapp.tasks.nightly.run" is suggested as "myapp.tasks"
 MAX_TASKS_SHOWN = 5
+MAX_TASKS_LINKED = 200  # most Tasks a warning's link will open at once
 
 
 class TaskPolicyViolation(frappe.PermissionError):
@@ -390,25 +391,31 @@ def _summary(policy: TaskPolicy) -> tuple[str, str, str]:
 
 def _warnings(
 	policy: TaskPolicy, scheduled_user: str, rows: list[tuple[str, str]], outside: list[str]
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
 	"""The warnings that apply to the current configuration.
 
-	Each is ``{code, severity, field, short, html}``. ``short`` is one line for the banner at the top of
-	the form. ``html`` is the fuller text shown beside ``field``, the DocField it is about. Values that
-	come from users (a Task's path, a site_config.json entry) are escaped.
+	Each is ``{code, severity, field, goto, tasks, short, html}``:
+
+	- ``short``: one line for the banner at the top of the form.
+	- ``field``: the HTML slot that shows ``html``, the fuller text, beside the DocField the warning is
+	  about. Empty when the warning only needs the banner.
+	- ``goto``: the DocField the banner's link scrolls to. Empty when ``tasks`` is given instead.
+	- ``tasks``: Tasks the banner's link opens (one Task, or a list of them).
+
+	Values that come from users (a Task's path, a site_config.json entry) are escaped.
 	"""
-	found: list[dict[str, str]] = []
+	found: list[dict[str, Any]] = []
 	if not policy.enforced:
-		text = (
-			"<b>The allow-list is off.</b> Any BTU Task can call <i>any</i> Python function on this server."
-		)
 		found.append(
 			{
 				"code": "open",
 				"severity": "orange",
-				"field": TABLE_FIELD_WARNING,
-				"short": text,
-				"html": f"{text} Add prefixes below to restrict it.",
+				"field": "",  # the summary table already says it; only the banner repeats it
+				"goto": "allowed_task_prefixes",
+				"tasks": [],
+				"short": "<b>The allow-list is off.</b> Any BTU Task can call <i>any</i> Python function on "
+				"this server.",
+				"html": "",
 			}
 		)
 	if scheduled_user == "Administrator":
@@ -417,6 +424,8 @@ def _warnings(
 				"code": "administrator",
 				"severity": "orange",
 				"field": USER_FIELD_WARNING,
+				"goto": "scheduled_task_user",
+				"tasks": [],
 				"short": "<b>Scheduled Tasks run as Administrator.</b> Choose a dedicated, low-privilege user "
 				"in <i>Run Scheduled Tasks As</i> (Misc tab).",
 				"html": "<b>Scheduled Tasks run as Administrator.</b> Choose a dedicated, low-privilege user "
@@ -436,6 +445,8 @@ def _warnings(
 				"code": "risky_tasks",
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
+				"goto": "",
+				"tasks": [name for name, _ in risky[:MAX_TASKS_LINKED]],
 				"short": f"<b>{who} that can run commands or change files.</b>",
 				"html": f"<b>{who} that can run commands or change files:</b><ul>{shown}{tail}</ul>",
 			}
@@ -446,6 +457,8 @@ def _warnings(
 				"code": "problem",
 				"severity": "red",
 				"field": SUMMARY_FIELD_WARNING,
+				"goto": SUMMARY_FIELD_WARNING,
+				"tasks": [],
 				"short": _escaped(problem),
 				"html": _escaped(problem),
 			}
@@ -461,6 +474,8 @@ def _warnings(
 				"code": "outside_site_config",
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
+				"goto": "allowed_task_prefixes",
+				"tasks": [],
 				"short": text,
 				"html": text,
 			}
