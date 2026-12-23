@@ -4,7 +4,9 @@ All notable changes to Background Tasks Unleashed (BTU) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [15.2.3] - 2026-12-23
+
+Permission checks on BTU Task and BTU Task Schedule actions. No schema changes.
 
 ### Security
 
