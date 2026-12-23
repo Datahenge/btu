@@ -29,6 +29,8 @@ def _get_cached_timezones() -> list[str]:
 @frappe.whitelist()
 def get_rq_queue_names() -> list[str]:
 	"""Return RQ queue names from bench ``common_site_config`` (authoritative)."""
+	# Bench configuration belongs to no DocType; the forms that list queues are BTU Task's family.
+	frappe.has_permission("BTU Task", "read", throw=True)
 	return sorted(get_queues_timeout().keys())
 
 
