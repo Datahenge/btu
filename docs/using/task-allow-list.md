@@ -164,6 +164,10 @@ switch the list off. It allows only BTU's own built-in functions, and the Securi
 3. Read the line at the top of the dialog. It is always shown, and updates as you tick: **in red, which
    Tasks the list would block**, or in green that none would be. A Task the table already covers is never
    listed. It checks the text of each path only.
+   **Compiled functions** such as `os.getcwd` (really `posix.getcwd`), and names BTU cannot follow, are
+   marked *"its real name is only checked when it runs"*, and the line at the top counts them. BTU cannot
+   see their real names without running them, so it cannot promise that nothing will be blocked. If the
+   list refuses one, the message names the real function: add that.
 4. Choose **Add and save**. BTU adds the ticked functions as rows, one exact function each, **and saves**.
    If the form had other unsaved changes, it adds the rows but does not save for you: review the
    changes, then **Save**.

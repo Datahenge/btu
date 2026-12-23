@@ -11,7 +11,10 @@ function btuDescribeSuggestion(each) {
 		? __('Used by 1 BTU Task')
 		: __('Used by {0} BTU Tasks', [each.count]);
 	const more = hidden > 0 ? __('and {0} more', [hidden]) : '';
-	return `<b>${esc(each.prefix)}</b><br><span class="text-muted">${used}: ${[shown.join('; '), more].filter(Boolean).join('; ')}</span>`;
+	const caveat = each.uncertain
+		? `<br><span class="text-muted"><i>${__('Compiled or re-exported: its real name is only checked when it runs.')}</i></span>`
+		: '';
+	return `<b>${esc(each.prefix)}</b><br><span class="text-muted">${used}: ${[shown.join('; '), more].filter(Boolean).join('; ')}</span>${caveat}`;
 }
 
 // ---- Security tab: pure functions that turn the server's policy status into HTML ----------------------
@@ -225,7 +228,11 @@ frappe.ui.form.on('BTU Configuration', {
 						? `<p class="text-danger">${__('{0} of {1} Tasks would be blocked:', [result.blocked.length, result.total])}</p><ul>` +
 							result.blocked.map((each) => `<li>${esc(each.task)}: <code>${esc(each.function_string)}</code></li>`).join('') + '</ul>'
 						: `<p class="text-success">${__('No Task would be blocked ({0} checked). This checks the text of each path only.', [result.total])}</p>`;
-					dialog.get_field('preview').$wrapper.html(html);
+					// Nothing here promises more than was checked: some functions can only be judged when they run.
+					const caveat = result.uncertain_count
+						? `<p class="text-muted"><i>${__('{0} of these call compiled or re-exported functions, whose real names BTU can only check when they run. If the list refuses one, the message says what to add.', [result.uncertain_count])}</i></p>`
+						: '';
+					dialog.get_field('preview').$wrapper.html(html + caveat);
 				});
 			};
 			const dialog = new frappe.ui.Dialog({

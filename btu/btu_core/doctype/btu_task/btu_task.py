@@ -68,7 +68,7 @@ class FunctionPathString:
 	def validate(self) -> None:
 		"""Ensure the module imports and exposes the target function."""
 		if self.debug_mode:
-			print(f"Validating module = '{self.module_path()}', function = '{self.function_name}'")
+			print(f"Validating module = '{self.module_path()}', function = '{self.function_name()}'")
 		# 1. Import the Module.
 		module_imported = self.create_module_object()
 		# 2. Ensure function exists in the Module.
@@ -144,7 +144,7 @@ class BTUTask(Document):
 		"""
 		function = getattr(self._imported_module(), self._function_name(), None)
 		task_policy.enforce_callable(self.function_string, function, policy)
-		risky = task_policy.risky_module_for(self.function_string, function)
+		risky = task_policy.risky_label(self.function_string, function)
 		if risky and not policy.enforced and self.has_value_changed("function_string"):
 			frappe.msgprint(
 				_(

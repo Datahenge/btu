@@ -256,11 +256,12 @@ def prefixes_outside(candidates: Iterable[str], base_prefixes: Iterable[str]) ->
 
 
 def _violation_message(function_string: str, policy: TaskPolicy, detail: str = "") -> str:
-	"""The text of a refusal. It names user-supplied text, so that is escaped: it can end up in a page."""
+	"""The text of a refusal, as plain text. It is stored in Task Logs and Redis, so it is not HTML:
+	``throw_for_user`` escapes it for the one place it is shown as HTML."""
 	where = "site_config.json" if policy.source == SOURCE_SITE_CONFIG else "BTU Configuration"
 	listed = ", ".join(policy.prefixes) or "none"
 	message = (
-		f"Function '{_escaped(function_string)}' is not on this site's allow-list of Task functions "
+		f"Function '{function_string}' is not on this site's allow-list of Task functions "
 		f"(from {where}; allowed prefixes: {listed}"
 	)
 	if policy.additional_prefixes:
@@ -271,7 +272,7 @@ def _violation_message(function_string: str, policy: TaskPolicy, detail: str = "
 
 def throw_for_user(error: TaskPolicyViolation) -> None:
 	"""Show a refusal in the Desk. A bare PermissionError reaches the browser as a generic error."""
-	frappe.throw(str(error), TaskPolicyViolation, title="Not on the allow-list")
+	frappe.throw(_escaped(error), TaskPolicyViolation, title="Not on the allow-list")
 
 
 def enforce_function_string(function_string: str | None, policy: TaskPolicy | None = None) -> None:
@@ -291,7 +292,7 @@ def enforce_function_string(function_string: str | None, policy: TaskPolicy | No
 		)
 	defined_at = resolve_definition(function_string)
 	if not policy.allows(defined_at):
-		detail = f"It is defined at '{_escaped(defined_at)}'." if defined_at != function_string else ""
+		detail = f"It is defined at '{defined_at}'." if defined_at != function_string else ""
 		raise TaskPolicyViolation(_violation_message(function_string, policy, detail))
 
 
@@ -326,7 +327,7 @@ def enforce_callable(function_string: str, function: Any, policy: TaskPolicy | N
 	if not policy.allows(full_name):
 		raise TaskPolicyViolation(
 			_violation_message(
-				function_string, policy, f"It resolves to '{_escaped(full_name)}', which is not on the list."
+				function_string, policy, f"It resolves to '{full_name}', which is not on the list."
 			)
 		)
 
@@ -628,11 +629,37 @@ DISPATCHERS: tuple[str, ...] = (
 )  # not exhaustive: allowing a whole package such as `frappe` is a bad idea whatever this list says
 
 
+def risky_label(function_string: str | None = None, function: Any = None) -> str | None:
+	"""Name what makes a Task's function risky, or None: a risky module, or a function that calls any function.
+
+	This is the one test for the Task form, the Security tab and the suggestions, so they agree.
+	"""
+	module = risky_module_for(function_string, function)
+	if module:
+		return module
+	if isinstance(function_string, str):
+		for dispatcher in DISPATCHERS:
+			if _matches_any(function_string, (dispatcher,)):
+				return dispatcher
+	return None
+
+
 def is_risky_entry(entry: str | None) -> bool:
 	"""True when allowing ``entry`` would give Tasks operating-system access, or let them name any function."""
 	if not isinstance(entry, str):
 		return False
 	return risky_module_for(entry) is not None or any(_matches_any(each, (entry,)) for each in DISPATCHERS)
+
+
+@functools.lru_cache(maxsize=2048)
+def name_is_checked_only_when_it_runs(path: str) -> bool:
+	"""True when reading source cannot say what ``path``'s function really is called.
+
+	A compiled function (``os.getcwd`` is ``posix.getcwd``), or a name brought in with ``import *``. The
+	check on the function itself compares the real name, so a list entry can look right and still refuse
+	it at run time. The Security tab says so instead of promising that nothing will be blocked.
+	"""
+	return classify_entry(path) == KIND_FUNCTION_OR_CLASS
 
 
 def describe_function_string(function_string: str | None) -> dict[str, Any] | None:
@@ -648,7 +675,7 @@ def describe_function_string(function_string: str | None) -> dict[str, Any] | No
 		_is_dotted_path(function_string) and policy.allows(resolve_definition(function_string))
 	):
 		notice["blocked"] = True
-	risky = risky_module_for(function_string)
+	risky = risky_label(function_string)
 	if risky and not policy.enforced:
 		notice["risky_module"] = risky
 	return notice or None
@@ -746,7 +773,7 @@ def _warnings(
 				"here.",
 			}
 		)
-	risky = [(name, text) for name, text in rows if is_risky_entry(text) or risky_module_for(text)]
+	risky = [(name, text) for name, text in rows if risky_label(text)]
 	if risky and not policy.enforced:
 		shown = "".join(
 			f"<li>{_escaped(name)}: {_code(text)}</li>" for name, text in risky[: MAX_TASKS_SHOWN * 2]
@@ -894,9 +921,9 @@ def policy_status() -> dict[str, Any]:
 		"scheduled_task_user": scheduled_user,
 		"runs_as_administrator": scheduled_user == "Administrator",
 		"risky_tasks": [
-			{"task": name, "function_string": text, "module": risky_module_for(text)}
+			{"task": name, "function_string": text, "module": risky_label(text)}
 			for name, text in rows
-			if risky_module_for(text)
+			if risky_label(text)
 		][: MAX_TASKS_SHOWN * 2],
 	}
 
@@ -930,8 +957,9 @@ def suggest_prefixes(rows: Iterable[tuple[str, str]], exclude: Iterable[Any] = (
 	can leave them unticked. Functions that the entries in ``exclude`` (the list as it stands) already
 	cover are left out too: there is no point suggesting what is already allowed.
 
-	Each suggestion is ``{prefix, count, tasks, risky}``: ``prefix`` is the exact function path, ``count``
-	how many Tasks call it, and ``tasks`` the first few of their names.
+	Each suggestion is ``{prefix, count, tasks, risky, uncertain}``: ``prefix`` is the exact function
+	path, ``count`` how many Tasks call it, ``tasks`` the first few of their names, and ``uncertain``
+	whether its real name can only be checked when it runs.
 	"""
 	covered = BUILT_IN_PREFIXES + tuple(each for each in (normalize_prefix(item) for item in exclude) if each)
 	groups: dict[str, dict[str, Any]] = {}
@@ -947,6 +975,7 @@ def suggest_prefixes(rows: Iterable[tuple[str, str]], exclude: Iterable[Any] = (
 				"count": 0,
 				"tasks": [],
 				"risky": is_risky_entry(function_string),
+				"uncertain": name_is_checked_only_when_it_runs(function_string),
 			},
 		)
 		group["count"] += 1
@@ -1052,4 +1081,16 @@ def preview_task_prefixes(prefixes: str | None = None) -> dict[str, Any]:
 	frappe.only_for("System Manager")
 	parsed = _parse_prefix_argument(prefixes)
 	rows = _task_rows()
-	return {"blocked": tasks_blocked_by(parsed, rows), "total": len(rows)}
+	blocked = tasks_blocked_by(parsed, rows)
+	refused = {each["task"] for each in blocked}
+	uncertain = [
+		{"task": name, "function_string": text}
+		for name, text in rows
+		if name not in refused and name_is_checked_only_when_it_runs(text)
+	]
+	return {
+		"blocked": blocked,
+		"total": len(rows),
+		"uncertain_count": len(uncertain),
+		"uncertain": uncertain[: MAX_TASKS_SHOWN * 2],
+	}

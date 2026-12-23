@@ -9,7 +9,7 @@ No database needed: Frappe is mocked where the code touches it.
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from zoneinfo import ZoneInfo
 
 from btu.btu_core import task_defaults
@@ -128,7 +128,11 @@ class TestTaskFormShowsActiveRun(unittest.TestCase):
 			patch("btu.btu_core.task_policy.describe_function_string", return_value=None),
 		):
 			BTUTask.onload(task)
-		task.set_onload.assert_any_call("btu_active_run", info)
+		# Exactly these two, in this order: a change to what onload sets must show up here.
+		self.assertEqual(
+			task.set_onload.call_args_list,
+			[call("btu_active_run", info), call("btu_task_policy_notice", None)],
+		)
 
 
 class TestSkippedRunIsReported(unittest.TestCase):

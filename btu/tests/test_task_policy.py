@@ -794,7 +794,7 @@ class TestSuggestPrefixes(unittest.TestCase):
 		self.assertEqual(len(group["tasks"]), task_policy.MAX_TASKS_SHOWN)
 
 	def test_a_suggestion_carries_only_what_the_dialog_needs(self) -> None:
-		self.assertEqual(set(self.result["os.system"]), {"prefix", "count", "tasks", "risky"})
+		self.assertEqual(set(self.result["os.system"]), {"prefix", "count", "tasks", "risky", "uncertain"})
 
 	def test_no_tasks_means_no_suggestions(self) -> None:
 		self.assertEqual(task_policy.suggest_prefixes([]), [])
@@ -959,7 +959,8 @@ class TestWhitelistedApi(unittest.TestCase):
 			mock.patch.object(task_policy, "_task_rows", return_value=rows),
 		):
 			result = _plain(task_policy.preview_task_prefixes)('["myapp.tasks"]')
-		self.assertEqual(result, {"blocked": [{"task": "T2", "function_string": "other.go.x"}], "total": 2})
+		self.assertEqual(result["blocked"], [{"task": "T2", "function_string": "other.go.x"}])
+		self.assertEqual(result["total"], 2)
 
 	def test_preview_includes_what_a_site_config_list_blocks(self) -> None:
 		rows = [("T1", "myapp.tasks.run"), ("T2", "other.go.x")]
@@ -1864,9 +1865,7 @@ class TestDecorators(unittest.TestCase):
 			task_policy.enforce_callable(
 				"myapp.tasks.original", careless(original), TaskPolicy(("myapp.tasks",), SOURCE_CONFIGURATION)
 			)
-		self.assertIn(
-			"&lt;locals&gt;", str(raised.exception)
-		)  # the message shows what it was judged as, escaped
+		self.assertIn("<locals>", str(raised.exception))  # the message shows what it was judged as, escaped
 
 
 class TestRunLaterRefusals(unittest.TestCase):
@@ -2187,18 +2186,32 @@ class TestComponentsAreChecked(unittest.TestCase):
 
 
 class TestRefusalsAreSafeToShow(unittest.TestCase):
-	def test_user_supplied_text_in_a_refusal_is_escaped(self) -> None:
+	def test_a_refusal_is_plain_text_so_logs_show_the_real_characters(self) -> None:
+		"""It is stored in Task Logs and Redis, which are not HTML."""
 		nasty = "<img src=x onerror=alert(1)>"
 		with self.assertRaises(TaskPolicyViolation) as raised:
 			task_policy.enforce_function_string(nasty, _policy("myapp"))
-		self.assertNotIn("<img", str(raised.exception))
-		self.assertIn("&lt;img", str(raised.exception))
+		self.assertIn(nasty, str(raised.exception))
+		self.assertNotIn("&lt;", str(raised.exception))
 
-	def test_a_resolved_name_is_escaped_too(self) -> None:
+	def test_what_is_shown_in_the_desk_is_escaped(self) -> None:
+		nasty = "<img src=x onerror=alert(1)>"
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_function_string(nasty, _policy("myapp"))
+		with mock.patch.object(frappe, "throw") as throw:
+			task_policy.throw_for_user(raised.exception)
+		shown = throw.call_args.args[0]
+		self.assertNotIn("<img", shown)
+		self.assertIn("&lt;img", shown)
+
+	def test_a_resolved_name_is_escaped_where_it_is_shown(self) -> None:
 		odd = SimpleNamespace(__module__="m", __qualname__="outer.<locals>.inner")
 		with self.assertRaises(TaskPolicyViolation) as raised:
 			task_policy.enforce_callable("m.outer", odd, _policy("myapp"))
-		self.assertNotIn("<locals>", str(raised.exception))
+		self.assertIn("<locals>", str(raised.exception))  # plain text in the exception, for logs
+		with mock.patch.object(frappe, "throw") as throw:
+			task_policy.throw_for_user(raised.exception)
+		self.assertNotIn("<locals>", throw.call_args.args[0])  # escaped in the Desk
 
 	def test_the_sentence_itself_keeps_its_quotes(self) -> None:
 		with self.assertRaises(TaskPolicyViolation) as raised:
@@ -2208,12 +2221,12 @@ class TestRefusalsAreSafeToShow(unittest.TestCase):
 		self.assertIn("It resolves to 'json.loads'", str(raised.exception))
 		self.assertNotIn("&#39;", str(raised.exception))
 
-	def test_throw_for_user_hands_frappe_the_text_and_the_exception_class(self) -> None:
+	def test_throw_for_user_hands_frappe_the_escaped_text_and_the_exception_class(self) -> None:
 		error = TaskPolicyViolation("Function 'x.y' is not on this site's allow-list")
 		with mock.patch.object(frappe, "throw") as throw:
 			task_policy.throw_for_user(error)
 		throw.assert_called_once()
-		self.assertEqual(throw.call_args.args, (str(error), TaskPolicyViolation))
+		self.assertEqual(throw.call_args.args, (frappe.utils.escape_html(str(error)), TaskPolicyViolation))
 
 
 class TestOnlyTheCheckedModuleIsImported(_ThrowsLikeFrappe):
@@ -2443,6 +2456,103 @@ class TestOnlyCertainRewritesAreMade(unittest.TestCase):
 		self.assertIn("wrapped.impl.nightly", str(raised.exception))  # tells the admin what to list
 
 
+class TestUncertainNames(unittest.TestCase):
+	"""Some functions' real names can only be checked when they run, and the dialog must not hide that."""
+
+	uncertain = staticmethod(task_policy.name_is_checked_only_when_it_runs)
+
+	def test_compiled_and_star_imported_functions_are_uncertain(self) -> None:
+		for path in ("os.getcwd", "time.time", "os.getpid"):
+			with self.subTest(path=path):
+				self.assertTrue(self.uncertain(path))
+
+	def test_functions_defined_in_source_are_certain(self) -> None:
+		for path in ("json.dumps", "platform.node", "btu.samples.simple.ordinary_function"):
+			with self.subTest(path=path):
+				self.assertFalse(self.uncertain(path))
+
+	def test_an_os_function_really_is_refused_at_run_time_even_with_a_matching_entry(self) -> None:
+		"""The case the caveat is about: the text matches, the real name (posix.getcwd) does not."""
+		policy = TaskPolicy(("os.getcwd",), SOURCE_CONFIGURATION)
+		task_policy.enforce_function_string("os.getcwd", policy)  # passes
+		with self.assertRaises(TaskPolicyViolation) as raised:
+			task_policy.enforce_callable("os.getcwd", os.getcwd, policy)
+		self.assertIn("posix.getcwd", str(raised.exception))  # and says what to list
+
+	def test_the_suggestion_marks_it(self) -> None:
+		rows = [("T1", "os.getcwd"), ("T2", "platform.node")]
+		found = {each["prefix"]: each["uncertain"] for each in task_policy.suggest_prefixes(rows)}
+		self.assertEqual(found, {"os.getcwd": True, "platform.node": False})
+
+	def test_the_preview_counts_what_it_cannot_promise(self) -> None:
+		rows = [("T1", "os.getcwd"), ("T2", "platform.node"), ("T3", "time.time")]
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "site_config_policy", return_value=None),
+			mock.patch.object(task_policy, "_task_rows", return_value=rows),
+		):
+			result = _plain(task_policy.preview_task_prefixes)('["os.getcwd", "platform.node", "time.time"]')
+		self.assertEqual(result["blocked"], [])
+		self.assertEqual(result["uncertain_count"], 2)
+		self.assertEqual({each["task"] for each in result["uncertain"]}, {"T1", "T3"})
+
+	def test_a_blocked_task_is_not_also_listed_as_uncertain(self) -> None:
+		rows = [("T1", "os.getcwd")]
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "site_config_policy", return_value=None),
+			mock.patch.object(task_policy, "_task_rows", return_value=rows),
+		):
+			result = _plain(task_policy.preview_task_prefixes)('["platform.node"]')
+		self.assertEqual(len(result["blocked"]), 1)
+		self.assertEqual(result["uncertain_count"], 0)
+
+	def test_the_dialog_does_not_promise_more_than_was_checked(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("each.uncertain", script)
+		self.assertIn("Compiled or re-exported: its real name is only checked when it runs.", script)
+		self.assertIn("result.uncertain_count", script)
+		self.assertIn("whose real names BTU can only check when they run", script)
+
+
+class TestOneRiskyPredicate(unittest.TestCase):
+	"""The Task form, the Security tab and the suggestions all call the same thing risky."""
+
+	def test_a_dispatcher_function_is_labelled_risky_everywhere(self) -> None:
+		for path in ("frappe.enqueue", "frappe.get_attr", "btu.btu_api.execute_job", "os.system"):
+			with self.subTest(path=path):
+				self.assertIsNotNone(task_policy.risky_label(path))
+				self.assertEqual(task_policy.suggest_prefixes([("T1", path)])[0]["risky"], True)
+
+	def test_ordinary_functions_are_not(self) -> None:
+		for path in ("platform.node", "myapp.tasks.run", "frappe.model.document.get_doc"):
+			with self.subTest(path=path):
+				self.assertIsNone(task_policy.risky_label(path))
+
+	def test_the_task_form_notice_names_a_dispatcher_on_an_open_site(self) -> None:
+		with mock.patch.object(task_policy, "current_policy", return_value=UNRESTRICTED):
+			notice = task_policy.describe_function_string("frappe.enqueue")
+		self.assertEqual(notice, {"risky_module": "frappe.enqueue"})
+
+	def test_saving_a_task_that_calls_a_dispatcher_pops_up(self) -> None:
+		task = BTUTask.__new__(BTUTask)
+		task.function_string = "frappe.enqueue"
+		with (
+			mock.patch.object(btu_task, "_", side_effect=lambda text: text),
+			mock.patch.object(frappe, "msgprint") as msgprint,
+			mock.patch.object(BTUTask, "_imported_module", return_value=frappe),
+			mock.patch.object(task_policy, "current_policy", return_value=UNRESTRICTED),
+		):
+			task._check_function_against_policy(UNRESTRICTED)
+		msgprint.assert_called_once()
+
+	def test_the_security_tab_lists_a_dispatcher_task_among_the_risky_ones(self) -> None:
+		warnings = task_policy._warnings(UNRESTRICTED, "u", [("T1", "frappe.enqueue")], [])
+		self.assertIn("risky_tasks", [each["code"] for each in warnings])
+
+
 class TestMoreDispatchers(unittest.TestCase):
 	def test_entries_that_would_let_a_task_name_any_function_are_risky(self) -> None:
 		for entry in (
@@ -2624,7 +2734,7 @@ class TestBTUTaskValidate(_ThrowsLikeFrappe):
 			self._validate(self._task("os.system"), _policy("myapp"))
 		self.assertEqual(throw.call_count, 1)
 		self.assertIs(throw.call_args.args[1], TaskPolicyViolation)
-		self.assertIn("is not on this site's allow-list", throw.call_args.args[0])
+		self.assertIn("allow-list", throw.call_args.args[0])
 
 	def test_an_open_site_saves_any_importable_function_without_a_warning_when_it_is_ordinary(self) -> None:
 		msgprint = self._validate(self._task("json.dumps"), UNRESTRICTED)
