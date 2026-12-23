@@ -123,7 +123,7 @@ frappe.ui.form.on('BTU Configuration', {
 				fields: [
 					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in {0} on the server. Built from the function paths of your existing Tasks, one exact function each.<br>Entries that give Tasks operating-system access (such as os or subprocess) start unticked. "btu" is always allowed and need not be listed.', ['<b><code>site_config.json</code></b>'])}</p>` +
 						(current.length ? `<p class="text-warning">${__('{0} already sets: {1}. Running the command replaces it.', ['<b><code>site_config.json</code></b>', `<code>${esc(current.join(', '))}</code>`])}</p>` : '')},
-					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
+					{fieldtype: 'MultiCheck', fieldname: 'choices', options: options, columns: 1},
 					{fieldtype: 'HTML', fieldname: 'command'},
 				],
 				primary_action_label: __('Copy command'),
@@ -144,6 +144,7 @@ frappe.ui.form.on('BTU Configuration', {
 						: `<p class="text-muted">${__('Choose at least one prefix.')}</p>`);
 				});
 			};
+			dialog.get_field('choices').$wrapper.find('.control-label').hide();  // the list needs no "Prefixes" label
 			dialog.get_field('choices').$wrapper.on('change', 'input', refresh);
 			dialog.show();
 			refresh();
@@ -187,16 +188,18 @@ frappe.ui.form.on('BTU Configuration', {
 	,show_table_suggestion: function (frm) {
 		// Propose exact functions from the Tasks that exist, and preview what an allow-list would block.
 		// Only exact functions are ever suggested: a module would also allow what is added to it later.
-		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions').then((suggestions) => {
+		const existing = (frm.doc.allowed_task_prefixes || []).map((row) => row.prefix).filter(Boolean);
+		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions', {exclude: JSON.stringify(existing)}).then((suggestions) => {
 			if (!suggestions.length) {
-				frappe.msgprint(__('No BTU Tasks outside the btu package were found, so there is nothing to suggest.'));
+				frappe.msgprint(existing.length
+					? __('Every function your Tasks call is already covered by the table, so there is nothing new to suggest.')
+					: __('No BTU Tasks outside the btu package were found, so there is nothing to suggest.'));
 				return;
 			}
-			const existing = (frm.doc.allowed_task_prefixes || []).map((row) => row.prefix);
 			const options = suggestions.map((each) => ({
 				label: btuDescribeSuggestion(each),
 				value: each.prefix,
-				checked: !each.risky && !existing.includes(each.prefix),
+				checked: !each.risky,
 			}));
 			const chosen = () => (dialog.get_value('choices') || []).concat(existing);
 			const preview = () => {
@@ -213,7 +216,7 @@ frappe.ui.form.on('BTU Configuration', {
 				title: __('Suggested Allowed Prefixes'),
 				fields: [
 					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks.<br>Entries that give Tasks operating-system access (such as os or subprocess) start unticked.')}</p>`},
-					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
+					{fieldtype: 'MultiCheck', fieldname: 'choices', options: options, columns: 1},
 					{fieldtype: 'HTML', fieldname: 'preview'},
 				],
 				primary_action_label: __('Add to table'),
@@ -231,6 +234,7 @@ frappe.ui.form.on('BTU Configuration', {
 				secondary_action_label: __('Preview'),
 				secondary_action: preview,
 			});
+			dialog.get_field('choices').$wrapper.find('.control-label').hide();  // the list needs no "Prefixes" label
 			dialog.show();
 		});
 	}

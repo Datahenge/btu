@@ -736,6 +736,39 @@ class TestSuggestPrefixes(unittest.TestCase):
 	def test_no_tasks_means_no_suggestions(self) -> None:
 		self.assertEqual(task_policy.suggest_prefixes([]), [])
 
+	def test_what_the_list_already_covers_is_not_suggested_again(self) -> None:
+		covered = task_policy.suggest_prefixes(self.ROWS, exclude=["myapp.tasks", "os.system"])
+		names = {each["prefix"] for each in covered}
+		self.assertNotIn("myapp.tasks.nightly.run", names)  # under the module entry
+		self.assertNotIn("myapp.tasks.weekly.run", names)
+		self.assertNotIn("os.system", names)  # listed exactly
+		self.assertEqual(names, {"other.jobs.sync.go", "single.func"})
+
+	def test_a_module_entry_covers_its_functions_but_not_a_lookalike(self) -> None:
+		rows = [("T1", "platform.node"), ("T2", "platform_evil.node"), ("T3", "platform.machine")]
+		names = {each["prefix"] for each in task_policy.suggest_prefixes(rows, exclude=["platform"])}
+		self.assertEqual(names, {"platform_evil.node"})
+
+	def test_an_exact_entry_covers_only_that_function(self) -> None:
+		rows = [("T1", "platform.node"), ("T2", "platform.machine")]
+		names = {each["prefix"] for each in task_policy.suggest_prefixes(rows, exclude=["platform.node"])}
+		self.assertEqual(names, {"platform.machine"})
+
+	def test_the_excluded_entries_are_tidied_like_any_other_entry(self) -> None:
+		rows = [("T1", "platform.node")]
+		for entry in (" platform.* ", "platform.", "platform"):
+			with self.subTest(entry=entry):
+				self.assertEqual(task_policy.suggest_prefixes(rows, exclude=[entry]), [])
+
+	def test_junk_in_the_excluded_list_is_ignored_not_trusted(self) -> None:
+		rows = [("T1", "platform.node")]
+		self.assertEqual(len(task_policy.suggest_prefixes(rows, exclude=["", None, 5, "a b", "x..y"])), 1)
+
+	def test_nothing_excluded_suggests_everything(self) -> None:
+		self.assertEqual(
+			task_policy.suggest_prefixes(self.ROWS, exclude=[]), task_policy.suggest_prefixes(self.ROWS)
+		)
+
 	def test_the_suggested_entries_allow_exactly_what_the_tasks_call_and_nothing_nearby(self) -> None:
 		"""Putting every suggestion on the list lets today's Tasks run, and refuses their neighbours."""
 		policy = TaskPolicy(tuple(self.result), SOURCE_CONFIGURATION)
@@ -835,6 +868,17 @@ class TestWhitelistedApi(unittest.TestCase):
 					_plain(function)(*arguments)
 				only_for.assert_called_once_with("System Manager")
 				rows.assert_not_called()
+
+	def test_the_endpoint_leaves_out_what_the_table_already_covers(self) -> None:
+		rows = [("T1", "platform.node"), ("T2", "time.time")]
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(task_policy, "_task_rows", return_value=rows),
+		):
+			result = _plain(task_policy.get_task_prefix_suggestions)('["platform"]')
+			everything = _plain(task_policy.get_task_prefix_suggestions)()
+		self.assertEqual([each["prefix"] for each in result], ["time.time"])
+		self.assertEqual(len(everything), 2)
 
 	def test_suggestions_come_from_the_existing_tasks(self) -> None:
 		with (
@@ -1355,7 +1399,7 @@ class TestWarningPlacement(unittest.TestCase):
 		self.assertEqual(warning["goto"], "allowed_task_prefixes")
 		self.assertIn("<code>os</code> is on the allow-list", warning["html"])
 		self.assertIn("Keep it only if you intend that", warning["html"])
-		self.assertIn("Tasks may then run operating-system, file and import functions", warning["html"])
+		self.assertIn("Tasks may run operating-system, file and import functions", warning["html"])
 
 	def test_the_banner_line_for_a_risky_module_is_short_and_the_explanation_is_beside_the_table(
 		self,
@@ -1367,20 +1411,22 @@ class TestWarningPlacement(unittest.TestCase):
 		many = self._by_code(_policy("os", "os.get_cwd"), "u")["risky_allowed"]
 		self.assertEqual(
 			many["short"],
-			"<b>These risky modules are on the allow-list:</b> <code>os</code>, <code>os.get_cwd</code>. "
+			"<b>Risky modules on the allow-list:</b> <code>os</code>, <code>os.get_cwd</code>. "
 			"Keep them only if you intend that.",
 		)
 		for warning in (one, many):
-			self.assertNotIn("Tasks may then run", warning["short"])
-			self.assertIn("Tasks may then run", warning["html"])
+			self.assertNotIn("Tasks may run", warning["short"])
+			self.assertIn("Tasks may run", warning["html"])
+			self.assertNotIn(" then ", warning["short"] + warning["html"])
+			self.assertNotIn("These", warning["short"] + warning["html"])
 
 	def test_the_explanation_beside_the_table_is_punctuated(self) -> None:
 		html = self._by_code(_policy("os", "subprocess"), "u")["risky_allowed"]["html"]
-		self.assertIn("<code>subprocess</code>. Tasks may then run", html)
+		self.assertIn("<code>subprocess</code>. Tasks may run", html)
 
 	def test_several_risky_modules_are_named_together(self) -> None:
 		warning = self._by_code(_policy("os", "subprocess", "myapp"), "u")["risky_allowed"]
-		self.assertIn("These risky modules are on the allow-list", warning["html"])
+		self.assertIn("Risky modules on the allow-list:", warning["html"])
 		self.assertIn("<code>os</code>, <code>subprocess</code>.", warning["html"])
 		self.assertIn("Keep them only if you intend that", warning["html"])
 		self.assertNotIn("myapp", warning["html"])
@@ -2250,6 +2296,26 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 			"Built from the function paths of your existing Tasks.<br>Entries that give Tasks", script
 		)
 		self.assertIn("start unticked", script)
+
+	def test_the_dialogs_do_not_label_the_list_of_suggestions(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertNotIn("label: __('Prefixes')", script)
+		self.assertEqual(script.count("find('.control-label').hide()"), 2)
+
+	def test_the_table_dialog_asks_for_suggestions_the_table_does_not_already_cover(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("show_table_suggestion: function")
+		body = script[start : script.index("\n\n\t,", start)]
+		self.assertIn("get_task_prefix_suggestions', {exclude: JSON.stringify(existing)}", body)
+		self.assertIn("already covered by the table", body)
+		self.assertIn("checked: !each.risky,", body)
+		# the site_config.json dialog replaces that list, so it still offers everything
+		site = script[script.index("show_site_config_suggestion: function") : start]
+		self.assertNotIn("exclude", site)
 
 	def test_the_table_dialog_has_preview_beside_add_to_table_in_the_footer(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(

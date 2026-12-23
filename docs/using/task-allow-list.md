@@ -136,7 +136,8 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 2. In the summary table, in the **Suggestions** column of the table row, choose **Suggest from existing
    Tasks**. BTU lists **each exact function** your Tasks call, and which Tasks call it, for example
    **`os.getcwd`**, *"Used by 1 BTU Task: BTU-000000045"*. Functions that give Tasks operating-system
-   access (such as `os` or `subprocess`) start **unticked**.
+   access (such as `os` or `subprocess`) start **unticked**. Anything the table already covers is left
+   out, so the list only offers what is new.
 3. Choose **Preview**, beside **Add to table**, to see which Tasks the list would block. It checks the
    text of each path only.
 4. Choose **Add to table**, review the rows, and **Save**. Each row is an exact function.

@@ -69,7 +69,7 @@ class BTUConfiguration(Document):
 			listed = ", ".join(f"'{each}'" for each in risky)
 			frappe.msgprint(
 				_(
-					"{0} {1} now on the allow-list. Tasks may then run operating-system, file and import "
+					"{0} {1} now on the allow-list. Tasks may run operating-system, file and import "
 					"functions such as os.system. Keep {2} only if you intend that."
 				).format(
 					listed,

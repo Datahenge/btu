@@ -555,7 +555,7 @@ def _warnings(
 		many = len(allowed_risky) > 1
 		listed = ", ".join(_code(each) for each in allowed_risky)
 		lead = (
-			f"<b>These risky modules are on the allow-list:</b> {listed}."
+			f"<b>Risky modules on the allow-list:</b> {listed}."
 			if many
 			else f"<b>{listed} is on the allow-list.</b>"
 		)
@@ -569,7 +569,7 @@ def _warnings(
 				# The banner stays short; the fuller explanation is beside the table.
 				"short": f"{lead} {keep}",
 				"html": (
-					f"{lead} Tasks may then run operating-system, file and import functions such as "
+					f"{lead} Tasks may run operating-system, file and import functions such as "
 					f"{_code('os.system')}. {keep}"
 				),
 			}
@@ -663,22 +663,24 @@ def _task_rows() -> list[tuple[str, str]]:
 	return [(each["name"], each["function_string"] or "") for each in records]
 
 
-def suggest_prefixes(rows: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+def suggest_prefixes(rows: Iterable[tuple[str, str]], exclude: Iterable[Any] = ()) -> list[dict[str, Any]]:
 	"""Propose a starting allow-list: one entry per exact function that a Task calls.
 
 	Only the safest kind of entry is ever suggested. A module entry would also allow every function
 	added to that module later, so anyone who wants one adds it by hand in the table. Functions already
 	covered by a built-in prefix (``btu``) are left out. Risky ones are listed, and flagged, so the form
-	can leave them unticked.
+	can leave them unticked. Functions that the entries in ``exclude`` (the list as it stands) already
+	cover are left out too: there is no point suggesting what is already allowed.
 
 	Each suggestion is ``{prefix, count, tasks, risky}``: ``prefix`` is the exact function path, ``count``
 	how many Tasks call it, and ``tasks`` the first few of their names.
 	"""
+	covered = BUILT_IN_PREFIXES + tuple(each for each in (normalize_prefix(item) for item in exclude) if each)
 	groups: dict[str, dict[str, Any]] = {}
 	for name, function_string in rows:
 		if not _is_dotted_path(function_string):
 			continue
-		if _matches_any(function_string, BUILT_IN_PREFIXES):
+		if _matches_any(function_string, covered):
 			continue
 		group = groups.setdefault(
 			function_string,
@@ -775,10 +777,13 @@ def get_site_config_command(prefixes: str | None = None) -> dict[str, Any]:
 
 
 @frappe.whitelist(methods=["POST"])
-def get_task_prefix_suggestions() -> list[dict[str, Any]]:
-	"""Propose allow-list prefixes from the Tasks that exist now. System Manager only."""
+def get_task_prefix_suggestions(exclude: str | None = None) -> list[dict[str, Any]]:
+	"""Propose exact functions from the Tasks that exist now. System Manager only.
+
+	``exclude`` is the list as it stands (a JSON list), so what it already covers is not suggested again.
+	"""
 	frappe.only_for("System Manager")
-	return suggest_prefixes(_task_rows())
+	return suggest_prefixes(_task_rows(), _parse_prefix_argument(exclude))
 
 
 @frappe.whitelist(methods=["POST"])
