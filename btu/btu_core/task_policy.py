@@ -555,20 +555,24 @@ def _warnings(
 	if allowed_risky:
 		many = len(allowed_risky) > 1
 		listed = ", ".join(_code(each) for each in allowed_risky)
-		text = (
-			f"<b>{'These risky modules are' if many else f'{listed} is'} on the allow-list"
-			f"{':' if many else '.'}</b>{' ' + listed if many else ''} Tasks may then run operating-system, "
-			f"file and import functions such as {_code('os.system')}. "
-			f"Keep {'them' if many else 'it'} only if you intend that."
+		lead = (
+			f"<b>These risky modules are on the allow-list:</b> {listed}."
+			if many
+			else f"<b>{listed} is on the allow-list.</b>"
 		)
+		keep = f"Keep {'them' if many else 'it'} only if you intend that."
 		found.append(
 			{
 				"code": "risky_allowed",
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
 				"goto": "allowed_task_prefixes",
-				"short": text,
-				"html": text,
+				# The banner stays short; the fuller explanation is beside the table.
+				"short": f"{lead} {keep}",
+				"html": (
+					f"{lead} Tasks may then run operating-system, file and import functions such as "
+					f"{_code('os.system')}. {keep}"
+				),
 			}
 		)
 	for problem in policy.problems:

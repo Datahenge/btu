@@ -1333,12 +1333,33 @@ class TestWarningPlacement(unittest.TestCase):
 		self.assertEqual(warning["goto"], "allowed_task_prefixes")
 		self.assertIn("<code>os</code> is on the allow-list", warning["html"])
 		self.assertIn("Keep it only if you intend that", warning["html"])
-		self.assertEqual(warning["short"], warning["html"])
+		self.assertIn("Tasks may then run operating-system, file and import functions", warning["html"])
+
+	def test_the_banner_line_for_a_risky_module_is_short_and_the_explanation_is_beside_the_table(
+		self,
+	) -> None:
+		one = self._by_code(_policy("os"), "u")["risky_allowed"]
+		self.assertEqual(
+			one["short"], "<b><code>os</code> is on the allow-list.</b> Keep it only if you intend that."
+		)
+		many = self._by_code(_policy("os", "os.get_cwd"), "u")["risky_allowed"]
+		self.assertEqual(
+			many["short"],
+			"<b>These risky modules are on the allow-list:</b> <code>os</code>, <code>os.get_cwd</code>. "
+			"Keep them only if you intend that.",
+		)
+		for warning in (one, many):
+			self.assertNotIn("Tasks may then run", warning["short"])
+			self.assertIn("Tasks may then run", warning["html"])
+
+	def test_the_explanation_beside_the_table_is_punctuated(self) -> None:
+		html = self._by_code(_policy("os", "subprocess"), "u")["risky_allowed"]["html"]
+		self.assertIn("<code>subprocess</code>. Tasks may then run", html)
 
 	def test_several_risky_modules_are_named_together(self) -> None:
 		warning = self._by_code(_policy("os", "subprocess", "myapp"), "u")["risky_allowed"]
 		self.assertIn("These risky modules are on the allow-list", warning["html"])
-		self.assertIn("<code>os</code>, <code>subprocess</code>", warning["html"])
+		self.assertIn("<code>os</code>, <code>subprocess</code>.", warning["html"])
 		self.assertIn("Keep them only if you intend that", warning["html"])
 		self.assertNotIn("myapp", warning["html"])
 
