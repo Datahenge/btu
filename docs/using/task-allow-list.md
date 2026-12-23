@@ -115,7 +115,7 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 ## Turning it on without breaking anything
 
 1. Open **BTU Configuration**, **Security** tab.
-2. Choose **Suggest from existing Tasks**. BTU groups your Tasks by package and says which Tasks use
+2. In the summary table, in the **Suggestions** column of the table row, choose **Suggest from existing Tasks**. BTU groups your Tasks by package and says which Tasks use
    each one and what they call, for example *"Used by 1 BTU Task: BTU-000000045 calls `os.getcwd`"*.
    Entries that give Tasks operating-system access (such as `os` or `subprocess`) start **unticked**.
 3. Choose **Preview** to see which Tasks the list would block. It checks the text of each path only.
@@ -131,7 +131,7 @@ so their packages need to be on it.
 ### Getting the `site_config.json` command
 
 **Add to table** fills the table, which a System Manager can edit. To make the limit one they cannot
-change, use the **Suggest site_config.json List** button at the top of BTU Configuration instead:
+change, use the **Suggest site_config.json List** button in the `site_config.json` row of the summary table instead:
 
 1. Choose **Suggest site_config.json List**. It offers the same suggestions.
 2. Tick the prefixes you want. The command below the list updates as you tick.

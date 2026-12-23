@@ -39,7 +39,6 @@
   "task_policy_html",
   "sb_task_prefixes",
   "task_prefixes_warnings_html",
-  "btn_suggest_task_prefixes",
   "allowed_task_prefixes"
  ],
  "fields": [
@@ -213,12 +212,6 @@
    "fieldname": "task_policy_html",
    "fieldtype": "HTML",
    "label": "Allow-List Status"
-  },
-  {
-   "fieldname": "btn_suggest_task_prefixes",
-   "fieldtype": "Button",
-   "label": "Suggest from existing Tasks",
-   "description": "Lists the packages your Tasks use now and previews what a list would block. Nothing changes until you save."
   },
   {
    "fieldname": "allowed_task_prefixes",

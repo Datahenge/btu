@@ -43,22 +43,28 @@ function btuWarningBlocks(policy, fieldname) {
 }
 
 function btuPolicySummaryHtml(policy) {
-	// One small table: is a list set in each place, where, and what it says.
+	// One small table: is a list set in each place, where, what it says, and a button to suggest one.
 	const esc = frappe.utils.escape_html;
-	const state = (prefixes) => `<b>${prefixes && prefixes.length ? __('Yes') : __('None')}</b>`;
+	const state = (prefixes) => (prefixes && prefixes.length ? __('Yes') : __('None'));
+	const button = (css_class, label, hint) =>
+		`<button type="button" class="btn btn-default btn-xs ${css_class}" title="${esc(hint)}">${label}</button>`;
 	const site_config_value = policy.site_config_prefixes === null
 		? `<i class="text-muted">${__('not set')}</i>`
 		: btuValues(policy.site_config_prefixes, __('empty'));
 	const rows = [
 		[state(policy.site_config_prefixes),
 			`<code>site_config.json</code><br><span class="text-muted"><i>${__('key')} <code>${esc(policy.site_config_key)}</code></i></span>`,
-			site_config_value],
-		[state(policy.table_prefixes), __('See table below'), btuValues(policy.table_prefixes, __('empty'))],
-		[`<b>${__('Always')}</b>`, __('Always allowed'), btuValues(policy.built_in_prefixes, '')],
+			site_config_value,
+			button('btu-suggest-site-config', __('Suggest site_config.json List'),
+				__('Builds the command that puts a list in site_config.json, where a System Manager cannot change it.'))],
+		[state(policy.table_prefixes), __('See table below'), btuValues(policy.table_prefixes, __('empty')),
+			button('btu-suggest-table', __('Suggest from existing Tasks'),
+				__('Lists the packages your Tasks use now and previews what a list would block. Nothing changes until you save.'))],
+		[__('Always'), __('Always allowed'), btuValues(policy.built_in_prefixes, ''), ''],
 	];
-	const body = rows.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td></tr>`).join('');
-	return `<table class="table table-bordered table-sm" style="max-width: 760px;">` +
-		`<thead><tr><th>${__('On/Off')}</th><th>${__('Where the list is set')}</th><th>${__('Current value')}</th></tr></thead>` +
+	const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('');
+	return `<table class="table table-bordered table-sm" style="max-width: 960px;">` +
+		`<thead><tr><th>${__('On/Off')}</th><th>${__('Where the list is set')}</th><th>${__('Current value')}</th><th>${__('Suggestions')}</th></tr></thead>` +
 		`<tbody>${body}</tbody></table>` +
 		btuWarningBlocks(policy, 'task_policy_html');
 }
@@ -85,13 +91,6 @@ frappe.ui.form.on('BTU Configuration', {
 		frm.events.show_scheduler_status(frm);
 		frm.events.show_frappe_scheduler_warning(frm);
 		frm.events.show_task_policy(frm);
-		frm.events.add_button_site_config_suggestion(frm);
-	}
-
-	,add_button_site_config_suggestion: function (frm) {
-		// A top-level button, separate from the Security tab's "add to the table": this one makes a command
-		// for site_config.json, the list a System Manager cannot change from the Desk.
-		frm.add_custom_button(__('Suggest site_config.json List'), () => frm.events.show_site_config_suggestion(frm));
 	}
 
 	,show_site_config_suggestion: function (frm) {
@@ -149,6 +148,9 @@ frappe.ui.form.on('BTU Configuration', {
 			return;
 		}
 		btuRender(frm, 'task_policy_html', btuPolicySummaryHtml(policy));
+		const summary = frm.get_field('task_policy_html').$wrapper;
+		summary.find('.btu-suggest-site-config').off('click').on('click', () => frm.events.show_site_config_suggestion(frm));
+		summary.find('.btu-suggest-table').off('click').on('click', () => frm.events.show_table_suggestion(frm));
 		btuRender(frm, 'task_prefixes_warnings_html', btuWarningBlocks(policy, 'task_prefixes_warnings_html'));
 		btuRender(frm, 'scheduled_task_user_warning_html', btuWarningBlocks(policy, 'scheduled_task_user_warning_html'));
 		frm.events.show_security_banner(frm, policy);
@@ -182,7 +184,7 @@ frappe.ui.form.on('BTU Configuration', {
 		});
 	}
 
-	,btn_suggest_task_prefixes: function (frm) {
+	,show_table_suggestion: function (frm) {
 		// Propose prefixes from the Tasks that exist, and preview what an allow-list would block.
 		frappe.xcall('btu.btu_core.task_policy.get_task_prefix_suggestions').then((suggestions) => {
 			if (!suggestions.length) {

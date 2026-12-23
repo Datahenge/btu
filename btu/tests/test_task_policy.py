@@ -1623,7 +1623,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		field = fields[task_policy.CONFIGURATION_TABLE_FIELD]
 		self.assertEqual(field["fieldtype"], "Table")
 		self.assertEqual(field["options"], "BTU Allowed Task Prefix")
-		for name in ("security_tab", "sb_task_policy", "task_policy_html", "btn_suggest_task_prefixes"):
+		for name in ("security_tab", "sb_task_policy", "task_policy_html"):
 			self.assertIn(name, fields)
 
 	def test_every_new_field_is_in_the_field_order(self) -> None:
@@ -1651,7 +1651,8 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
-		self.assertIn("btn_suggest_task_prefixes: function", script)
+		self.assertIn("show_table_suggestion: function", script)
+		self.assertIn("show_site_config_suggestion: function", script)
 		self.assertIn("btu.btu_core.task_policy.get_task_prefix_suggestions", script)
 		self.assertIn("btu.btu_core.task_policy.preview_task_prefixes", script)
 		self.assertIn("btu_task_policy", script)
@@ -1668,7 +1669,6 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 				"task_policy_html",
 				"sb_task_prefixes",
 				"task_prefixes_warnings_html",
-				"btn_suggest_task_prefixes",
 				"allowed_task_prefixes",
 			],
 		)
@@ -1800,17 +1800,50 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 			self.assertIn(f"btuRender(frm, '{field}', btuWarningBlocks(policy, '{field}'))", script)
 		self.assertIn("btuWarningBlocks(policy, 'task_policy_html')", script)
 
-	def test_the_toolbar_has_its_own_button_for_the_site_config_list(self) -> None:
+	def test_the_two_suggest_buttons_live_in_the_summary_tables_suggestions_column(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
 			encoding="utf-8"
 		)
-		self.assertIn("Suggest site_config.json List", script)
-		self.assertIn("frm.add_custom_button(__('Suggest site_config.json List')", script)
+		start = script.index("function btuPolicySummaryHtml")
+		table = script[start : script.index("\n}\n", start)]
+		self.assertIn("__('Suggestions')", table)
+		self.assertIn("btu-suggest-site-config", table)
+		self.assertIn("btu-suggest-table", table)
+		self.assertIn("Suggest site_config.json List", table)
+		self.assertIn("Suggest from existing Tasks", table)
+		# each button opens its dialog
+		self.assertIn(
+			".btu-suggest-site-config').off('click').on('click', () => frm.events.show_site_config_suggestion(frm))",
+			script,
+		)
+		self.assertIn(
+			".btu-suggest-table').off('click').on('click', () => frm.events.show_table_suggestion(frm))",
+			script,
+		)
+		# the old places are gone: no toolbar button, no Button DocField
+		self.assertNotIn("frm.add_custom_button(__('Suggest site_config.json List')", script)
+		self.assertNotIn("add_button_site_config_suggestion", script)
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		self.assertNotIn("btn_suggest_task_prefixes", {each["fieldname"] for each in document["fields"]})
+
+	def test_the_dialogs_do_what_their_buttons_promise(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
 		self.assertIn("btu.btu_core.task_policy.get_site_config_command", script)
 		self.assertIn("copy_to_clipboard", script)
 		self.assertEqual(script.count("there is nothing to suggest"), 2)  # both dialogs handle an empty list
-		# ...and the Security tab's button still only fills the table.
-		self.assertIn("frm.add_child('allowed_task_prefixes'", script)
+		self.assertIn(
+			"frm.add_child('allowed_task_prefixes'", script
+		)  # the table dialog still fills the table
+
+	def test_the_on_off_column_is_not_bold(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("function btuPolicySummaryHtml")
+		table = script[start : script.index("\n}\n", start)]
+		self.assertNotIn("<b>", table)
 
 	def test_suggestions_are_described_by_task_and_function_and_not_labelled_risky(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
