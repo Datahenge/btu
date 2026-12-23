@@ -16,7 +16,7 @@ import frappe
 
 # Third Party
 from frappe import _
-from frappe.utils import cstr
+from frappe.utils import cstr, escape_html
 
 # BTU
 from btu import print_both
@@ -147,7 +147,8 @@ class Emailer:
 
 		message = self.body
 		if self.doc_btu_config.email_body_is_html:
-			html_body = self.body.replace("\n", "<br>")
+			# BTU builds every body as plain text from Task output, which can carry markup: escape it.
+			html_body = escape_html(self.body).replace("\n", "<br>")
 			message = f"<html><body>{html_body}</body></html>"
 
 		try:

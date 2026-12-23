@@ -206,6 +206,15 @@ def get_pending_scheduler_commands() -> list[dict[str, str]]:
 	return commands
 
 
+def _reason_schedule_is_not_runnable(doc_task_schedule, doc_task) -> str | None:
+	"""Return why a scheduled run must not be enqueued, or None when it may be."""
+	if not doc_task_schedule.enabled:
+		return f"BTU Task Schedule {doc_task_schedule.name} is disabled"
+	if doc_task.docstatus != 1:
+		return f"BTU Task {doc_task.name} is not Submitted"
+	return None
+
+
 @frappe.whitelist(methods=["POST", "PUT"])
 def enqueue_for_next_available_worker(task_schedule_key: str) -> dict[str, int | str]:
 	"""Enqueue a scheduled task when the BTU scheduler daemon fires its cron."""
@@ -232,6 +241,16 @@ def enqueue_for_next_available_worker(task_schedule_key: str) -> dict[str, int |
 
 		doc_task_schedule = frappe.get_doc("BTU Task Schedule", task_schedule_key, ignore_permissions=True)
 		doc_task = frappe.get_doc("BTU Task", doc_task_schedule.task, ignore_permissions=True)
+
+		# Refuse what the scheduler would never fire: a disabled Schedule, or a Task that is not Submitted.
+		# The role check above lets any BTU Scheduler credential name any Schedule, so enforce it here.
+		not_runnable_reason = _reason_schedule_is_not_runnable(doc_task_schedule, doc_task)
+		if not_runnable_reason:
+			frappe.logger("btu").warning(
+				"Refusing to enqueue schedule %s: %s.", task_schedule_key, not_runnable_reason
+			)
+			response["skipped_because_not_runnable"] = not_runnable_reason
+			return response
 
 		existing_log = _task_has_active_log(doc_task.name)
 		if existing_log:
