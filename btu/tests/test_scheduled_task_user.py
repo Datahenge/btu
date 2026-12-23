@@ -12,8 +12,8 @@ from btu.btu_core import task_runner
 
 class TestScheduledTaskUser(unittest.TestCase):
 	def test_scheduled_enqueue_passes_the_configured_user(self):
-		schedule = SimpleNamespace(task="BTU-1")
-		task = SimpleNamespace(name="BTU-1", queue_name="default", max_task_duration=60)
+		schedule = SimpleNamespace(task="BTU-1", enabled=1)
+		task = SimpleNamespace(name="BTU-1", queue_name="default", max_task_duration=60, docstatus=1)
 		with (
 			patch.object(frappe, "only_for"),
 			patch.object(frappe, "get_doc", side_effect=[schedule, task]),
