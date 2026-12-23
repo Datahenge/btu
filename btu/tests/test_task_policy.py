@@ -589,6 +589,24 @@ class TestSuggestPrefixes(unittest.TestCase):
 		self.assertEqual(group["count"], 20)
 		self.assertEqual(len(group["tasks"]), task_policy.MAX_TASKS_SHOWN)
 
+	def test_each_group_says_which_function_each_sampled_task_calls(self) -> None:
+		group = self.result["myapp.tasks"]
+		self.assertEqual(
+			group["functions"],
+			[
+				{"task": "T1", "function_string": "myapp.tasks.nightly.run"},
+				{"task": "T2", "function_string": "myapp.tasks.weekly.run"},
+				{"task": "T3", "function_string": "myapp.tasks.run"},
+			],
+		)
+		self.assertEqual(self.result["os"]["functions"], [{"task": "T6", "function_string": "os.system"}])
+
+	def test_the_function_sample_is_bounded_like_the_task_sample(self) -> None:
+		rows = [(f"T{i}", f"myapp.tasks.f{i}") for i in range(20)]
+		group = task_policy.suggest_prefixes(rows)[0]
+		self.assertEqual(len(group["functions"]), task_policy.MAX_TASKS_SHOWN)
+		self.assertEqual([each["task"] for each in group["functions"]], group["tasks"])
+
 	def test_no_tasks_means_no_suggestions(self) -> None:
 		self.assertEqual(task_policy.suggest_prefixes([]), [])
 
@@ -1275,6 +1293,35 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertEqual(script.count("there is nothing to suggest"), 2)  # both dialogs handle an empty list
 		# ...and the Security tab's button still only fills the table.
 		self.assertIn("frm.add_child('allowed_task_prefixes'", script)
+
+	def test_suggestions_are_described_by_task_and_function_and_not_labelled_risky(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertNotIn("RISKY", script)
+		self.assertEqual(
+			script.count("label: btuDescribeSuggestion(each)"), 2
+		)  # both dialogs share one label builder
+		self.assertIn("Used by 1 BTU Task", script)
+		self.assertIn("calls <code>", script)
+		self.assertIn("and {0} more", script)
+
+	def test_every_value_in_a_suggestion_label_is_escaped(self) -> None:
+		"""MultiCheck inserts the label as HTML, so each piece taken from the server must go through esc()."""
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("function btuDescribeSuggestion")
+		body = script[start : script.index("\n}\n", start)]
+		for expression in ("esc(use.task)", "esc(use.function_string)", "esc(each.prefix)"):
+			self.assertIn(expression, body)
+		self.assertNotIn("${each.prefix}", body.replace("esc(each.prefix)", ""))
+
+	def test_the_file_name_is_shown_as_a_file_in_the_site_config_dialog(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("<b><code>site_config.json</code></b>", script)
 
 	def test_the_task_script_reads_the_notice_the_server_sends(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_task/btu_task.js").read_text(encoding="utf-8")

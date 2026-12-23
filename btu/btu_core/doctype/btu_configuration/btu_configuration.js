@@ -1,5 +1,21 @@
 // btu_configuration.js
 
+// The text beside one suggested prefix: the prefix, then which Tasks use it and what they call.
+// MultiCheck puts a label into the page as HTML, so every value is escaped.
+const BTU_SHOWN_TASKS = 3;
+function btuDescribeSuggestion(each) {
+	const esc = frappe.utils.escape_html;
+	const functions = each.functions || [];
+	const shown = functions.slice(0, BTU_SHOWN_TASKS)
+		.map((use) => `${esc(use.task)} calls <code>${esc(use.function_string)}</code>`);
+	const hidden = each.count - shown.length;
+	const used = each.count == 1
+		? __('Used by 1 BTU Task')
+		: __('Used by {0} BTU Tasks', [each.count]);
+	const more = hidden > 0 ? __('and {0} more', [hidden]) : '';
+	return `<b>${esc(each.prefix)}</b><br><span class="text-muted">${used}: ${[shown.join('; '), more].filter(Boolean).join('; ')}</span>`;
+}
+
 // Copyright (c) 2021-2026, Datahenge LLC and contributors
 // For license information, please see license.txt
 
@@ -32,7 +48,7 @@ frappe.ui.form.on('BTU Configuration', {
 			const policy = (frm.doc.__onload || {}).btu_task_policy || {};
 			const current = policy.source === 'site_config' ? (policy.prefixes || []) : [];
 			const options = suggestions.map((each) => ({
-				label: `${each.prefix}  (${each.count} ${each.count == 1 ? __('Task') : __('Tasks')})${each.risky ? '  ' + __('RISKY: can run commands or change files') : ''}`,
+				label: btuDescribeSuggestion(each),
 				value: each.prefix,
 				checked: !each.risky,
 			}));
@@ -40,8 +56,8 @@ frappe.ui.form.on('BTU Configuration', {
 				title: __('Suggested site_config.json List'),
 				size: 'large',
 				fields: [
-					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in site_config.json on the server. Built from the function paths of your existing Tasks; risky entries start unchecked. "btu" is always allowed and need not be listed.')}</p>` +
-						(current.length ? `<p class="text-warning">${__('site_config.json already sets: {0}. Running the command replaces it.', [`<code>${esc(current.join(', '))}</code>`])}</p>` : '')},
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('A System Manager cannot change this list from the Desk: it lives in {0} on the server. Built from the function paths of your existing Tasks. Entries that give Tasks operating-system access (such as os or subprocess) start unticked. "btu" is always allowed and need not be listed.', ['<b><code>site_config.json</code></b>'])}</p>` +
+						(current.length ? `<p class="text-warning">${__('{0} already sets: {1}. Running the command replaces it.', ['<b><code>site_config.json</code></b>', `<code>${esc(current.join(', '))}</code>`])}</p>` : '')},
 					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
 					{fieldtype: 'HTML', fieldname: 'command'},
 				],
@@ -120,7 +136,7 @@ frappe.ui.form.on('BTU Configuration', {
 			}
 			const existing = (frm.doc.allowed_task_prefixes || []).map((row) => row.prefix);
 			const options = suggestions.map((each) => ({
-				label: `${each.prefix}  (${each.count} ${each.count == 1 ? __('Task') : __('Tasks')})${each.risky ? '  ' + __('RISKY: can run commands or change files') : ''}`,
+				label: btuDescribeSuggestion(each),
 				value: each.prefix,
 				checked: !each.risky && !existing.includes(each.prefix),
 			}));
@@ -128,7 +144,7 @@ frappe.ui.form.on('BTU Configuration', {
 			const dialog = new frappe.ui.Dialog({
 				title: __('Suggested Allowed Prefixes'),
 				fields: [
-					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks. Risky entries start unchecked.')}</p>`},
+					{fieldtype: 'HTML', fieldname: 'help', options: `<p class="text-muted">${__('Built from the function paths of your existing Tasks. Entries that give Tasks operating-system access (such as os or subprocess) start unticked.')}</p>`},
 					{fieldtype: 'MultiCheck', fieldname: 'choices', label: __('Prefixes'), options: options, columns: 1},
 					{fieldtype: 'Button', fieldname: 'preview_button', label: __('Preview: which Tasks would be blocked?'), click: () => {
 						frappe.xcall('btu.btu_core.task_policy.preview_task_prefixes', {prefixes: JSON.stringify(chosen(dialog))}).then((result) => {

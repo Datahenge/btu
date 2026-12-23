@@ -376,11 +376,19 @@ def suggest_prefixes(rows: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
 		module = function_string.rsplit(".", 1)[0]
 		prefix = ".".join(module.split(".")[:SUGGESTION_SEGMENTS])
 		group = groups.setdefault(
-			prefix, {"prefix": prefix, "count": 0, "tasks": [], "risky": risky_module_for(prefix) is not None}
+			prefix,
+			{
+				"prefix": prefix,
+				"count": 0,
+				"tasks": [],
+				"functions": [],
+				"risky": risky_module_for(prefix) is not None,
+			},
 		)
 		group["count"] += 1
 		if len(group["tasks"]) < MAX_TASKS_SHOWN:
 			group["tasks"].append(name)
+			group["functions"].append({"task": name, "function_string": function_string})
 	return sorted(groups.values(), key=lambda each: (-each["count"], each["prefix"]))
 
 
