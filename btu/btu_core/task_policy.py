@@ -76,7 +76,6 @@ RISKY_MODULES: frozenset[str] = frozenset(
 
 SUGGESTION_SEGMENTS = 2  # "myapp.tasks.nightly.run" is suggested as "myapp.tasks"
 MAX_TASKS_SHOWN = 5
-MAX_TASKS_LINKED = 200  # most Tasks a warning's link will open at once
 
 
 class TaskPolicyViolation(frappe.PermissionError):
@@ -495,13 +494,12 @@ def _warnings(
 ) -> list[dict[str, Any]]:
 	"""The warnings that apply to the current configuration.
 
-	Each is ``{code, severity, field, goto, tasks, short, html}``:
+	Each is ``{code, severity, field, goto, short, html}``:
 
 	- ``short``: one line for the banner at the top of the form.
 	- ``field``: the HTML slot that shows ``html``, the fuller text, beside the DocField the warning is
 	  about. Empty when the warning only needs the banner.
-	- ``goto``: the DocField the banner's link scrolls to. Empty when ``tasks`` is given instead.
-	- ``tasks``: Tasks the banner's link opens (one Task, or a list of them).
+	- ``goto``: the DocField the banner's link scrolls to.
 
 	Values that come from users (a Task's path, a site_config.json entry) are escaped.
 	"""
@@ -513,7 +511,6 @@ def _warnings(
 				"severity": "orange",
 				"field": "",  # the summary table already says it; only the banner repeats it
 				"goto": "allowed_task_prefixes",
-				"tasks": [],
 				"short": "<b>The allow-list is off.</b> Any BTU Task can call <i>any</i> Python function on "
 				"this server.",
 				"html": "",
@@ -526,7 +523,6 @@ def _warnings(
 				"severity": "orange",
 				"field": USER_FIELD_WARNING,
 				"goto": "scheduled_task_user",
-				"tasks": [],
 				"short": "<b>Scheduled Tasks run as Administrator.</b> Choose a dedicated, low-privilege user "
 				"in <i>Run Scheduled Tasks As</i> (Misc tab).",
 				"html": "<b>Scheduled Tasks run as Administrator.</b> Choose a dedicated, low-privilege user "
@@ -546,8 +542,7 @@ def _warnings(
 				"code": "risky_tasks",
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
-				"goto": "",
-				"tasks": [name for name, _ in risky[:MAX_TASKS_LINKED]],
+				"goto": "allowed_task_prefixes",
 				"short": f"<b>{who} that can run commands or change files.</b>",
 				"html": f"<b>{who} that can run commands or change files:</b><ul>{shown}{tail}</ul>",
 			}
@@ -572,7 +567,6 @@ def _warnings(
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
 				"goto": "allowed_task_prefixes",
-				"tasks": [],
 				"short": text,
 				"html": text,
 			}
@@ -584,7 +578,6 @@ def _warnings(
 				"severity": "red",
 				"field": SUMMARY_FIELD_WARNING,
 				"goto": SUMMARY_FIELD_WARNING,
-				"tasks": [],
 				"short": _escaped(problem),
 				"html": _escaped(problem),
 			}
@@ -601,7 +594,6 @@ def _warnings(
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
 				"goto": "allowed_task_prefixes",
-				"tasks": [],
 				"short": text,
 				"html": text,
 			}

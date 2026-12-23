@@ -163,31 +163,19 @@ frappe.ui.form.on('BTU Configuration', {
 	}
 
 	,show_security_banner: function (frm, policy) {
-		// The warnings, up top with the other warnings: one block each, with a link to what it is about:
-		// the actual Task(s), or the setting.
+		// The warnings, up top with the other warnings: one block each, with a link to the setting it is about.
 		const esc = frappe.utils.escape_html;
 		for (const warning of policy.warnings || []) {
 			const color = warning.severity === 'red' ? 'red' : 'orange';
-			const tasks = warning.tasks || [];
-			const link = tasks.length
-				? (tasks.length == 1 ? __('Go to the Task') : __('Go to the Tasks'))
-				: __('Go to it');
 			frm.dashboard.set_headline_alert(
-				`${warning.short} <a href="#" class="btu-go-to" data-goto="${esc(warning.goto || '')}" data-tasks="${esc(JSON.stringify(tasks))}">${link}</a>`,
+				`${warning.short} <a href="#" class="btu-go-to" data-goto="${esc(warning.goto || '')}">${__('Go to it')}</a>`,
 				color,
 				true
 			);
 		}
 		frm.layout.message.find('.btu-go-to').off('click').on('click', (event) => {
 			event.preventDefault();
-			const tasks = JSON.parse($(event.currentTarget).attr('data-tasks') || '[]');
-			if (tasks.length == 1) {
-				frappe.set_route('Form', 'BTU Task', tasks[0]);
-			} else if (tasks.length) {
-				frappe.set_route('List', 'BTU Task', {name: ['in', tasks]});
-			} else {
-				frm.scroll_to_field($(event.currentTarget).attr('data-goto'));
-			}
+			frm.scroll_to_field($(event.currentTarget).attr('data-goto'));
 		});
 	}
 

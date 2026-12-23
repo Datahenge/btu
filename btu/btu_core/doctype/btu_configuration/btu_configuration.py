@@ -186,7 +186,6 @@ def _email_warnings(document: Document) -> list[dict]:
 			"severity": "orange",
 			"field": "default_email_account_warning_html",
 			"goto": "default_email_account",
-			"tasks": [],
 			"short": f"{text} Choose one on the Email tab.",
 			"html": f"{text} Choose one here.",
 		}
