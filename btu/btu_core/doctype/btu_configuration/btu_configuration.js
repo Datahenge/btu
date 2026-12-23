@@ -158,6 +158,7 @@ frappe.ui.form.on('BTU Configuration', {
 		summary.find('.btu-suggest-table').off('click').on('click', () => frm.events.show_table_suggestion(frm));
 		btuRender(frm, 'task_prefixes_warnings_html', btuWarningBlocks(policy, 'task_prefixes_warnings_html'));
 		btuRender(frm, 'scheduled_task_user_warning_html', btuWarningBlocks(policy, 'scheduled_task_user_warning_html'));
+		btuRender(frm, 'default_email_account_warning_html', btuWarningBlocks(policy, 'default_email_account_warning_html'));
 		frm.events.show_security_banner(frm, policy);
 	}
 

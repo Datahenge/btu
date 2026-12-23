@@ -552,6 +552,31 @@ def _warnings(
 				"html": f"<b>{who} that can run commands or change files:</b><ul>{shown}{tail}</ul>",
 			}
 		)
+	allowed_risky = list(
+		dict.fromkeys(
+			each for each in (*policy.prefixes, *policy.additional_prefixes) if risky_module_for(each)
+		)
+	)
+	if allowed_risky:
+		many = len(allowed_risky) > 1
+		listed = ", ".join(_code(each) for each in allowed_risky)
+		text = (
+			f"<b>{'These risky modules are' if many else f'{listed} is'} on the allow-list"
+			f"{':' if many else '.'}</b>{' ' + listed if many else ''} Tasks may then run operating-system, "
+			f"file and import functions such as {_code('os.system')}. "
+			f"Keep {'them' if many else 'it'} only if you intend that."
+		)
+		found.append(
+			{
+				"code": "risky_allowed",
+				"severity": "orange",
+				"field": TABLE_FIELD_WARNING,
+				"goto": "allowed_task_prefixes",
+				"tasks": [],
+				"short": text,
+				"html": text,
+			}
+		)
 	for problem in policy.problems:
 		found.append(
 			{

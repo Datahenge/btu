@@ -23,21 +23,18 @@ class BTUConfiguration(Document):
 	"""Site-wide BTU settings including email and scheduler configuration."""
 
 	def onload(self) -> None:
-		"""Give the form the scheduler's connectivity mode and, in webserver mode, its last poll."""
+		"""Give the form the scheduler's status and the warnings that apply to the current configuration."""
 		from btu.btu_api.scheduler import scheduler_status
 
 		self.set_onload("btu_scheduler_status", scheduler_status())
 		self.set_onload("frappe_scheduler_inactive", _frappe_scheduler_inactive())
-		self.set_onload("btu_task_policy", task_policy.policy_status())
+		status = task_policy.policy_status()
+		status["warnings"] = [*status["warnings"], *_email_warnings(self)]
+		status["warning_count"] = len(status["warnings"])
+		self.set_onload("btu_task_policy", status)
 
 	def validate(self) -> None:
-		"""Warn, without blocking, when no Default Email Account is configured."""
-		if not self.default_email_account:
-			frappe.msgprint(
-				_("No Default Email Account is set, so BTU will not send its notification emails."),
-				title=_("Email Not Configured"),
-				indicator="orange",
-			)
+		"""Check the queue name and tidy the allow-list table. Never pops up a message: warnings are shown on the form."""
 		validate_rq_queue_name(self.queue_name)
 		self._validate_allowed_task_prefixes()
 
@@ -59,36 +56,6 @@ class BTUConfiguration(Document):
 					{"prefix": prefix, "notes": row.notes, "kind": task_policy.classify_entry(prefix)}
 				)
 		self.set(task_policy.CONFIGURATION_TABLE_FIELD, cleaned)
-
-		for prefix in risky_prefixes(seen):
-			frappe.msgprint(
-				_(
-					"'{0}' is on the allow-list. Tasks may then run operating-system, file and import functions "
-					"such as os.system. Keep it only if you intend that."
-				).format(prefix),
-				title=_("Risky Prefix"),
-				indicator="orange",
-			)
-		self._warn_about_rows_that_cannot_do_anything(seen)
-
-	def _warn_about_rows_that_cannot_do_anything(self, prefixes: set[str]) -> None:
-		"""With a site_config.json list in force, say which table rows sit outside it.
-
-		The table can only add more restrictions on top of that list. A row the list does not cover
-		lets nothing through, because every path must pass both.
-		"""
-		from_site_config = task_policy.site_config_policy()
-		if from_site_config is None or not prefixes:
-			return
-		for prefix in sorted(task_policy.prefixes_outside(prefixes, from_site_config.prefixes)):
-			frappe.msgprint(
-				_(
-					"'{0}' is not covered by {1} in site_config.json, so no Task function under it can run. "
-					"This table can only add restrictions to that list, never lift one."
-				).format(prefix, task_policy.SITE_CONFIG_KEY),
-				title=_("Row Outside site_config.json"),
-				indicator="orange",
-			)
 
 	@frappe.whitelist(methods=["POST"])
 	def button_send_hello_email(self) -> None:
@@ -155,9 +122,22 @@ class BTUConfiguration(Document):
 		frappe.msgprint(message)
 
 
-def risky_prefixes(prefixes: set[str]) -> list[str]:
-	"""The prefixes whose top-level module is in task_policy.RISKY_MODULES, in a stable order."""
-	return sorted(each for each in prefixes if task_policy.risky_module_for(each))
+def _email_warnings(document: Document) -> list[dict]:
+	"""The warning for a missing Default Email Account, in the same shape as the allow-list warnings."""
+	if document.default_email_account:
+		return []
+	text = "<b>No Default Email Account is set</b>, so BTU will not send its notification emails."
+	return [
+		{
+			"code": "no_email_account",
+			"severity": "orange",
+			"field": "default_email_account_warning_html",
+			"goto": "default_email_account",
+			"tasks": [],
+			"short": f"{text} Choose one on the Email tab.",
+			"html": f"{text} Choose one here.",
+		}
+	]
 
 
 def _frappe_scheduler_inactive() -> bool:

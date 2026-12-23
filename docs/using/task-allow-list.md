@@ -170,11 +170,13 @@ the current configuration and change when it does.
 | **The allow-list is off.** Any BTU Task can call *any* Python function on this server. | No list is set. | Turn it on. |
 | **Scheduled Tasks run as Administrator** | *Run Scheduled Tasks As* is Administrator or blank. | [Use a dedicated user](#run-scheduled-tasks-as-a-dedicated-user). |
 | **N Tasks call functions that can run commands or change files** | The list is off, and a Task calls `os`, `subprocess`, `shutil`, `builtins` or a similar module. Listed by name. | Review them. They are blocked once a list is on, unless you allow them. |
+| **`os` is on the allow-list** (or another risky module) | A listed entry gives Tasks operating-system, file or import access. | Keep it only if you intend that. |
 | *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |
 | **Table rows not covered by `site_config.json`** | A row sits outside the `site_config.json` list. | Remove the row. Nothing under it can run. |
 
-Saving a Task that calls one of those modules also shows a warning on an unrestricted site. Nothing is
-blocked unless a list is on.
+Nothing here pops up when you save. A warning is shown on the form, where it stays until the cause is
+fixed, so it does not interrupt every save. On an unrestricted site the Task form also shows a banner
+for a Task that calls one of those risky modules. Nothing is blocked unless a list is on.
 
 ## Run Scheduled Tasks as a dedicated user
 

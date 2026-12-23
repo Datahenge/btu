@@ -33,12 +33,14 @@ frappe.ui.form.on('BTU Task', {
 		if (notice.blocked) {
 			frm.dashboard.set_headline_alert(
 				__('This site restricts which functions Tasks may call, and this Task\'s function is not allowed. It cannot be saved or run until it is added to the allow-list (BTU Configuration, Security tab).'),
-				'red'
+				'red',
+				true
 			);
 		} else if (notice.risky_module) {
 			frm.dashboard.set_headline_alert(
-				__('This Task calls a function from "{0}", which can run commands or change files on the server.', [frappe.utils.escape_html(notice.risky_module)]),
-				'orange'
+				__('This Task calls a function from "{0}", which can run commands or change files on the server. You can restrict which functions Tasks may call (BTU Configuration, Security tab).', [frappe.utils.escape_html(notice.risky_module)]),
+				'orange',
+				true
 			);
 		}
 	},
@@ -54,7 +56,8 @@ frappe.ui.form.on('BTU Task', {
 		frm.dashboard.set_headline_alert(
 			__('A run is still In-Progress ({0}, started {1}). New runs are skipped until it finishes, or until BTU marks it Timeout after {2} minutes.',
 				[`<a href="/app/btu-task-log/${run.log}">${run.log}</a>`, started, minutes]),
-			'orange'
+			'orange',
+			true
 		);
 	},
 

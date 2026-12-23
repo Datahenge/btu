@@ -4,6 +4,7 @@ None of these needs a site or a database: Frappe calls are mocked, and the "func
 are real standard-library callables, so the module-of-definition checks are tested for real.
 """
 
+import ast
 import collections
 import functools
 import importlib
@@ -11,6 +12,7 @@ import inspect
 import json
 import os
 import re
+import textwrap
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -1318,6 +1320,31 @@ class TestWarningPlacement(unittest.TestCase):
 				self.assertNotIn(user, warning["short"])
 				self.assertNotIn("as <b>", warning["short"])
 
+	def test_a_risky_module_on_the_list_is_a_warning_beside_the_table(self) -> None:
+		warning = self._by_code(_policy("myapp", "os"), "u")["risky_allowed"]
+		self.assertEqual(warning["field"], task_policy.TABLE_FIELD_WARNING)
+		self.assertEqual(warning["goto"], "allowed_task_prefixes")
+		self.assertIn("<code>os</code> is on the allow-list", warning["html"])
+		self.assertIn("Keep it only if you intend that", warning["html"])
+		self.assertEqual(warning["short"], warning["html"])
+
+	def test_several_risky_modules_are_named_together(self) -> None:
+		warning = self._by_code(_policy("os", "subprocess", "myapp"), "u")["risky_allowed"]
+		self.assertIn("These risky modules are on the allow-list", warning["html"])
+		self.assertIn("<code>os</code>, <code>subprocess</code>", warning["html"])
+		self.assertIn("Keep them only if you intend that", warning["html"])
+		self.assertNotIn("myapp", warning["html"])
+
+	def test_the_risky_warning_covers_both_lists(self) -> None:
+		layered = TaskPolicy(("myapp", "os"), SOURCE_SITE_CONFIG, additional_prefixes=("os.path",))
+		self.assertIn(
+			"<code>os</code>, <code>os.path</code>", self._by_code(layered, "u")["risky_allowed"]["html"]
+		)
+
+	def test_an_ordinary_list_has_no_risky_warning(self) -> None:
+		self.assertNotIn("risky_allowed", self._by_code(_policy("myapp", "platform"), "u"))
+		self.assertNotIn("risky_allowed", self._by_code(UNRESTRICTED, "u"))
+
 	def test_the_banner_line_is_one_line_with_no_list(self) -> None:
 		warning = self._by_code(UNRESTRICTED, rows=[("T1", "os.system"), ("T2", "os.getcwd")])["risky_tasks"]
 		self.assertNotIn("<ul>", warning["short"])
@@ -1426,11 +1453,10 @@ class TestBTUTaskValidate(unittest.TestCase):
 		msgprint = self._validate(self._task("json.dumps"), UNRESTRICTED)
 		msgprint.assert_not_called()
 
-	def test_an_open_site_warns_about_a_risky_function_but_saves_it(self) -> None:
+	def test_an_open_site_saves_a_risky_function_without_a_popup(self) -> None:
+		"""The Task form shows a banner for it (see onload); a popup on every save was just noise."""
 		msgprint = self._validate(self._task("os.getcwd"), UNRESTRICTED)
-		msgprint.assert_called_once()
-		self.assertIn("os", msgprint.call_args.args[0])
-		self.assertEqual(msgprint.call_args.kwargs["indicator"], "orange")
+		msgprint.assert_not_called()
 
 	def test_a_deliberately_allowed_risky_function_saves_without_a_warning(self) -> None:
 		"""os.getcwd reports itself as defined in 'posix', so the list needs both names."""
@@ -1660,21 +1686,17 @@ class TestConfigurationValidate(unittest.TestCase):
 		throw.assert_not_called()
 		msgprint.assert_not_called()
 
-	def test_a_risky_prefix_is_warned_about_but_kept(self) -> None:
+	def test_a_risky_prefix_is_kept_and_never_announced_with_a_popup(self) -> None:
 		document = self._configuration("myapp", "os", "subprocess")
 		_, msgprint = self._validate(document)
 		self.assertEqual(self._prefixes(document), ["myapp", "os", "subprocess"])
-		self.assertEqual(msgprint.call_count, 2)
-		warned = " ".join(call.args[0] for call in msgprint.call_args_list)
-		self.assertIn("'os'", warned)
-		self.assertIn("'subprocess'", warned)
-		self.assertNotIn("'myapp'", warned)
+		msgprint.assert_not_called()  # the form shows it as a warning instead
 
-	def test_a_row_outside_the_site_config_list_is_warned_about(self) -> None:
-		_, msgprint = self._validate(self._configuration("os"), {task_policy.SITE_CONFIG_KEY: ["locked"]})
-		warned = " ".join(call.args[0] for call in msgprint.call_args_list)
-		self.assertIn("'os' is not covered", warned)
-		self.assertIn("never lift one", warned)
+	def test_a_row_outside_the_site_config_list_is_kept_and_never_announced_with_a_popup(self) -> None:
+		document = self._configuration("os")
+		_, msgprint = self._validate(document, {task_policy.SITE_CONFIG_KEY: ["locked"]})
+		self.assertEqual(self._prefixes(document), ["os"])
+		msgprint.assert_not_called()
 
 	def test_a_row_the_site_config_list_covers_is_not_warned_about(self) -> None:
 		for row in ("locked", "locked.tasks", "locked.tasks.nightly"):
@@ -1698,17 +1720,47 @@ class TestConfigurationValidate(unittest.TestCase):
 		_, msgprint = self._validate(self._configuration(), {task_policy.SITE_CONFIG_KEY: ["locked"]})
 		msgprint.assert_not_called()
 
-	def test_the_form_is_given_the_policy_status(self) -> None:
+	def _onload(self, default_email_account) -> dict:
 		document = BTUConfiguration.__new__(BTUConfiguration)
+		document.default_email_account = default_email_account
 		sent: dict = {}
+		status = {"enforced": False, "warnings": [{"code": "open"}], "warning_count": 1}
 		with (
-			mock.patch.object(task_policy, "policy_status", return_value={"enforced": False}),
+			mock.patch.object(task_policy, "policy_status", return_value=status),
 			mock.patch.object(btu_configuration, "_frappe_scheduler_inactive", return_value=False),
 			mock.patch("btu.btu_api.scheduler.scheduler_status", return_value={}),
 			mock.patch.object(BTUConfiguration, "set_onload", side_effect=lambda k, v: sent.update({k: v})),
 		):
 			document.onload()
-		self.assertEqual(sent["btu_task_policy"], {"enforced": False})
+		return sent["btu_task_policy"]
+
+	def test_the_form_is_given_the_policy_status(self) -> None:
+		status = self._onload("Outgoing")
+		self.assertEqual(status["enforced"], False)
+		self.assertEqual([each["code"] for each in status["warnings"]], ["open"])
+		self.assertEqual(status["warning_count"], 1)
+
+	def test_a_missing_email_account_is_added_to_the_warnings_and_the_count(self) -> None:
+		status = self._onload(None)
+		self.assertEqual([each["code"] for each in status["warnings"]], ["open", "no_email_account"])
+		self.assertEqual(status["warning_count"], 2)
+
+	def test_saving_never_pops_up_a_message(self) -> None:
+		"""A pop-up on every save is spam; what needs saying is shown as a warning on the form."""
+		for function in (
+			BTUConfiguration.validate,
+			BTUConfiguration._validate_allowed_task_prefixes,
+			BTUTask.validate,
+			BTUTask._check_function_against_policy,
+		):
+			with self.subTest(function=function.__qualname__):
+				tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+				calls = [
+					node
+					for node in ast.walk(tree)
+					if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "msgprint"
+				]
+				self.assertEqual(calls, [], "a call to msgprint (comments do not count)")
 
 
 class TestSchemaIsWiredUp(unittest.TestCase):
@@ -1782,6 +1834,23 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 			self.assertNotIn(
 				gone, order
 			)  # warnings live beside their fields now, not in a section of their own
+
+	def test_the_email_warning_sits_right_after_the_default_email_account_field(self) -> None:
+		order = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")["field_order"]
+		at = order.index("default_email_account")
+		self.assertEqual(order[at + 1], "default_email_account_warning_html")
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn("btuRender(frm, 'default_email_account_warning_html'", script)
+
+	def test_the_task_forms_banners_are_permanent_too(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_task/btu_task.js").read_text(encoding="utf-8")
+		calls = re.findall(r"frm\.dashboard\.set_headline_alert\((.*?)\);", script, flags=re.DOTALL)
+		self.assertGreaterEqual(len(calls), 3)
+		for call in calls:
+			with self.subTest(call=call.strip()[:50]):
+				self.assertTrue(call.strip().endswith("true"))
 
 	def test_the_administrator_warning_sits_right_after_the_field_it_is_about(self) -> None:
 		order = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")["field_order"]

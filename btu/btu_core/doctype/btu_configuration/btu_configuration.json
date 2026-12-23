@@ -22,6 +22,7 @@
   "email_tab",
   "email_section",
   "default_email_account",
+  "default_email_account_warning_html",
   "email_body_is_html",
   "sb_default_recipients",
   "email_recipients",
@@ -234,6 +235,11 @@
    "fieldname": "scheduled_task_user_warning_html",
    "fieldtype": "HTML",
    "label": "Run Scheduled Tasks As Warning"
+  },
+  {
+   "fieldname": "default_email_account_warning_html",
+   "fieldtype": "HTML",
+   "label": "Default Email Account Warning"
   }
  ],
  "hide_toolbar": 1,

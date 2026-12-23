@@ -28,7 +28,7 @@ the scheduler and the workers. Find it in the **Automated Tasks** workspace.
 
 | Field or button | What it does |
 |-----------------|--------------|
-| Default Email Account | The Frappe Email Account BTU sends from. If empty, BTU sends no notification emails. |
+| Default Email Account | The Frappe Email Account BTU sends from. If empty, BTU sends no notification emails, and the form warns you at the top and beside this field. |
 | Send email Body as HTML | Sends the body as HTML instead of plain text. |
 | Default Email Recipients | Copied into each new Task that has no recipients of its own. |
 | Send Hello Email | Sends you a short test email. |
@@ -61,7 +61,7 @@ functions you list, and blocks everything else.** It is off until you add a list
 | Part of the tab | What it does |
 |-----------------|--------------|
 | Summary table | Is a list set in each place (**On/Off**: *On* or *Off*), where it is set (`site_config.json` or the table below), its current value, and a **Suggestions** column with a button for each. `btu` is always allowed. |
-| Warnings | Shown above the **Allowed Task Prefixes** table, and at the top of the form, with the other warnings: the list is off, Tasks that call risky functions, a bad `site_config.json` value, table rows outside the `site_config.json` list. The Administrator warning is next to **Run Scheduled Tasks As** on the Misc tab. |
+| Warnings | Shown above the **Allowed Task Prefixes** table, and at the top of the form, with the other warnings: the list is off, Tasks that call risky functions, a risky module on the list, a bad `site_config.json` value, table rows outside the `site_config.json` list. The Administrator warning is next to **Run Scheduled Tasks As** on the Misc tab. |
 | Suggest from existing Tasks (Suggestions column, table row) | Lists the packages your Tasks use now, with which Tasks use each and what they call, and previews which Tasks a list would block. **Add to table** puts the ticked ones in the table. |
 | Suggest site_config.json List (Suggestions column, `site_config.json` row) | Offers the same suggestions and builds the `bench set-config` command that puts the list in `site_config.json`, where a System Manager cannot change it. |
 | Allowed Task Prefixes | The list a System Manager can edit. Each row is an **Allowed Path** (a module, or one exact function), optional notes, and a **Module/Function** column that BTU fills in when you save. Empty means any function is allowed. When `site_config.json` also sets a list, a function must pass **both**: the table can add more restrictions, never remove one. |
