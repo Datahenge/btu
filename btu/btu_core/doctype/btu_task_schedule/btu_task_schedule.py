@@ -20,6 +20,7 @@ from frappe.model.document import Document
 from btu import Result, print_both, validate_cron_string
 from btu.btu_api.scheduler import SchedulerAPI
 from btu.btu_core.form_options import validate_cron_timezone, validate_rq_queue_name
+from btu.btu_core.permissions import authorize_doc_method
 
 
 class BTUTaskSchedule(Document):  # pylint: disable=too-many-instance-attributes
@@ -134,6 +135,9 @@ class BTUTaskSchedule(Document):  # pylint: disable=too-many-instance-attributes
 	@frappe.whitelist()
 	def button_test_email_via_log(self) -> None:
 		"""Write a temporary Task Log to trigger test emails, then delete it."""
+		# Reloads from the database first: self.task must not come from the request.
+		authorize_doc_method(self)
+
 		from btu.btu_core.doctype.btu_task_log.btu_task_log import (
 			write_log_for_task,
 		)
