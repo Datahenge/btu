@@ -15,8 +15,9 @@ optional setting that changes this: once it is on, Tasks can call **only** the m
     - **There are two places to set the list**: `site_config.json` (**no one can change it from the
       Desk**) and a table on BTU Configuration (**any System Manager can edit it**). If you use both,
       a function must pass **both**.
-    - **Why bother?** Anyone who can write a BTU Task chooses what code your workers run, as the
-      user scheduled Tasks run as. The allow-list limits that to code you have chosen.
+    - **Why bother?** Anyone who can write a BTU Task chooses what code your workers run. The
+      allow-list limits that to code you have chosen. (Which *user* Tasks run as is a separate
+      setting: see [Run Scheduled Tasks as a dedicated user](#run-scheduled-tasks-as-a-dedicated-user).)
 
 ## How the list works
 
@@ -148,7 +149,7 @@ table. They are worked out from the current configuration and change when it doe
 
 | Warning | When | What to do |
 |---------|------|------------|
-| **Anyone who can write a BTU Task can run any code the workers can** | The allow-list is off. | Turn it on. |
+| **The allow-list is off.** Any BTU Task can call *any* Python function on this server. | No list is set. | Turn it on. |
 | **Scheduled Tasks run as Administrator** | *Run Scheduled Tasks As* is Administrator or blank. | [Use a dedicated user](#run-scheduled-tasks-as-a-dedicated-user). |
 | **N Tasks call functions that can run commands or change files** | The list is off, and a Task calls `os`, `subprocess`, `shutil`, `builtins` or a similar module. Listed by name. | Review them. They are blocked once a list is on, unless you allow them. |
 | *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |

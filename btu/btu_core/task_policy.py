@@ -400,16 +400,15 @@ def _warnings(
 	found: list[dict[str, str]] = []
 	if not policy.enforced:
 		text = (
-			f"<b>Anyone who can write a BTU Task can run any code the workers can</b>, as "
-			f"<b>{_escaped(scheduled_user)}</b>."
+			"<b>The allow-list is off.</b> Any BTU Task can call <i>any</i> Python function on this server."
 		)
 		found.append(
 			{
 				"code": "open",
 				"severity": "orange",
 				"field": TABLE_FIELD_WARNING,
-				"short": f"{text} The allow-list is off.",
-				"html": f"{text} Restrict which functions Tasks may call.",
+				"short": text,
+				"html": f"{text} Add prefixes below to restrict it.",
 			}
 		)
 	if scheduled_user == "Administrator":

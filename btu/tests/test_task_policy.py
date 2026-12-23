@@ -1154,7 +1154,8 @@ class TestPolicyWarnings(unittest.TestCase):
 				self.assertNotIn("<img", warning["html"])
 		open_site = task_policy._warnings(UNRESTRICTED, nasty, [(nasty, "os.system")], [])
 		self.assertTrue(all("<img" not in each["html"] for each in open_site))
-		self.assertIn("&lt;img", open_site[0]["html"])
+		self.assertTrue(all(nasty not in each["html"] + each["short"] for each in open_site))
+		self.assertIn("&lt;img", open_site[-1]["html"])  # the risky-Task list names the Task, escaped
 
 
 class TestWarningPlacement(unittest.TestCase):
@@ -1191,6 +1192,18 @@ class TestWarningPlacement(unittest.TestCase):
 		self.assertIn("here", warning["html"])
 		self.assertNotIn("Misc tab", warning["html"])
 		self.assertIn("Misc tab", warning["short"])
+
+	def test_the_allow_list_warning_is_only_about_the_allow_list(self) -> None:
+		"""Which user Tasks run as is a different setting, with its own warning."""
+		for user in ("Administrator", "ops@example.com"):
+			warning = self._by_code(UNRESTRICTED, user)["open"]
+			with self.subTest(user=user):
+				for text in (warning["short"], warning["html"]):
+					self.assertIn("The allow-list is off.", text)
+					self.assertIn("<i>any</i> Python function", text)
+					self.assertNotIn("Administrator", text)
+					self.assertNotIn(user, text)
+					self.assertNotIn("as <b>", text)
 
 	def test_the_banner_line_is_one_line_with_no_list(self) -> None:
 		warning = self._by_code(UNRESTRICTED, rows=[("T1", "os.system"), ("T2", "os.getcwd")])["risky_tasks"]
