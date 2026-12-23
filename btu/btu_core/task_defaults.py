@@ -20,6 +20,8 @@ TASK_DOCTYPE_FIELD_DEFAULTS = {
 @frappe.whitelist()
 def get_new_task_defaults() -> dict[str, object]:
 	"""Return BTU Configuration values to pre-fill a new BTU Task form."""
+	# get_single() skips permission checks, so check the read here.
+	frappe.has_permission("BTU Configuration", "read", throw=True)
 	return get_task_defaults_from_configuration()
 
 
