@@ -54,14 +54,25 @@ These are *starting values*. Changing them doesn't change Tasks that already exi
 
 ## Security tab
 
-Restricts which Python functions Tasks may call. It is off until you add rows. See
+**By default, a Task can call any Python function on the server. This tab lets you limit Tasks to the
+functions you list, and blocks everything else.** It is off until you add a list. See
 [Restricting which functions Tasks can call](task-allow-list.md).
 
-| Field or button | What it does |
+| Part of the tab | What it does |
 |-----------------|--------------|
-| Status panel | Says whether the list is off, set by this table, or locked by `site_config.json`, and warns when scheduled Tasks run as Administrator or when existing Tasks call risky functions. |
-| Suggest from existing Tasks | Proposes prefixes from the packages your Tasks use now, and previews which Tasks a list would block. |
-| Allowed Task Prefixes | The list. Empty means any function is allowed. When `site_config.json` sets `btu_allowed_task_prefixes`, a function must pass that list and this one: the table can add more restrictions, never remove one. |
+| Summary at the top | Two sentences saying whether the allow-list is **off**, **on**, or **locked by `site_config.json`**, then a small table of where the list is set, who can change it, and its current value. |
+| Warnings for the Current Configuration | What to look at, worked out from the configuration above it: the list is off, scheduled Tasks run as Administrator, Tasks that call risky functions, a bad `site_config.json` value, table rows outside the `site_config.json` list. |
+| Suggest from existing Tasks | Lists the packages your Tasks use now, with which Tasks use each and what they call, and previews which Tasks a list would block. **Add to table** puts the ticked ones in the table. |
+| Allowed Task Prefixes | The list a System Manager can edit. Empty means any function is allowed. When `site_config.json` also sets a list, a function must pass **both**: the table can add more restrictions, never remove one. |
+
+When there is a warning, a line at the top of the form counts them and links here.
+
+At the top of the form, **Suggest site_config.json List** offers the same suggestions and builds the
+`bench set-config` command that puts the list in `site_config.json`, where a System Manager cannot
+change it.
+
+Click the **(i)** next to a field, such as **Run Scheduled Tasks As** on the Misc tab, for more
+detail and a link to this documentation.
 
 ## Failed RQ jobs
 

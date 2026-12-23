@@ -9,6 +9,10 @@ Selected entry points for integrators. Not exhaustive: see the source for full s
 | `btu.btu_core.task_runner.run_task_by_id` | RQ worker entry; run task by name |
 | `btu.btu_core.doctype.btu_task.btu_task.create_and_run_one_shot` | Create and enqueue one-shot |
 
+A Task created from code is held to the site's [allow-list](../using/task-allow-list.md) like any
+other: if the function path is not on it, saving the Task raises `TaskPolicyViolation`
+(`btu.btu_core.task_policy`, a subclass of `frappe.PermissionError`).
+
 ## Run Later
 
 | Path | Purpose |

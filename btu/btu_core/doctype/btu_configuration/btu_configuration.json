@@ -36,6 +36,9 @@
   "security_tab",
   "sb_task_policy",
   "task_policy_html",
+  "sb_task_warnings",
+  "task_warnings_html",
+  "sb_task_prefixes",
   "btn_suggest_task_prefixes",
   "allowed_task_prefixes"
  ],
@@ -133,7 +136,9 @@
    "fieldtype": "Link",
    "options": "User",
    "label": "Run Scheduled Tasks As",
-   "description": "The User that scheduled Tasks run as. The BTU Scheduler daemon's own API user only needs the BTU Scheduler role; it never lends its identity to the Tasks. Blank means Administrator."
+   "description": "The User that scheduled Tasks run as. Every scheduled Task runs with this User's permissions, so choose a dedicated, low-privilege User, not Administrator. The BTU Scheduler's own API User only needs the BTU Scheduler role; it never lends its identity to the Tasks. Blank means Administrator.",
+   "show_description_on_click": 1,
+   "documentation_url": "https://btu.datahenge.com/using/task-allow-list/#run-scheduled-tasks-as-a-dedicated-user"
   },
   {
    "default": "0",
@@ -213,14 +218,30 @@
    "fieldname": "btn_suggest_task_prefixes",
    "fieldtype": "Button",
    "label": "Suggest from existing Tasks",
-   "description": "Lists the packages your Tasks use now, and previews which Tasks an allow-list would block. Nothing changes until you save."
+   "description": "Lists the packages your Tasks use now and previews what a list would block. Nothing changes until you save."
   },
   {
    "fieldname": "allowed_task_prefixes",
    "fieldtype": "Table",
    "label": "Allowed Task Prefixes",
    "options": "BTU Allowed Task Prefix",
-   "description": "Leave empty to allow any function (the default). If site_config.json sets btu_allowed_task_prefixes, a function must pass that list and this one: the table can add restrictions to it, never lift one."
+   "description": "Empty means any function is allowed (the default). If site_config.json also sets a list, a function must pass both.",
+   "documentation_url": "https://btu.datahenge.com/using/task-allow-list/#how-the-list-works"
+  },
+  {
+   "fieldname": "sb_task_warnings",
+   "fieldtype": "Section Break",
+   "label": "Warnings for the Current Configuration"
+  },
+  {
+   "fieldname": "task_warnings_html",
+   "fieldtype": "HTML",
+   "label": "Warnings"
+  },
+  {
+   "fieldname": "sb_task_prefixes",
+   "fieldtype": "Section Break",
+   "label": "Allowed Task Prefixes"
   }
  ],
  "hide_toolbar": 1,

@@ -17,6 +17,12 @@ It must be a string path. BTU doesn't accept function objects.
 After you change the function, restart the workers (`bench restart`), or they'll keep running the
 old code.
 
+!!! warning "The site may restrict which functions Tasks can call"
+    If your site uses the [allow-list](using/task-allow-list.md), a Task can call **only** functions
+    under `btu` and the prefixes on the list. A function outside them is refused when the Task is
+    saved, and again each time it runs. If you add a new app, ask whoever runs the site to add its
+    prefix.
+
 ## Arguments
 
 BTU passes the Task's **Function Arguments** as keyword arguments. With

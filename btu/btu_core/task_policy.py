@@ -319,6 +319,109 @@ def describe_function_string(function_string: str | None) -> dict[str, Any] | No
 	return notice or None
 
 
+STATE_OFF = "off"
+STATE_TABLE = "table"
+STATE_SITE_CONFIG = "site_config"
+
+
+def _escaped(value: Any) -> str:
+	return frappe.utils.escape_html(str(value))
+
+
+def _code(value: Any) -> str:
+	return f"<code>{_escaped(value)}</code>"
+
+
+def _summary(policy: TaskPolicy) -> tuple[str, str, str]:
+	"""(state, headline, explanation): what the allow-list is doing, in two short sentences.
+
+	The text is HTML for the Security tab. Nothing in it comes from a user, so it needs no escaping.
+	"""
+	if not policy.enforced:
+		return (
+			STATE_OFF,
+			"<b>The allow-list is OFF.</b> Any BTU Task can call <i>any</i> Python function on this server.",
+			"Turn it on to limit Tasks to the functions you choose. Everything not listed is then blocked, "
+			"when a Task is saved <i>and</i> every time it runs.",
+		)
+	blocked = "Everything else is blocked, when a Task is saved <i>and</i> every time it runs."
+	if policy.source == SOURCE_SITE_CONFIG:
+		extra = (
+			" The table below adds <i>more</i> restrictions on top of that list, and can never remove one."
+			if policy.additional_prefixes
+			else " The table below can add <i>more</i> restrictions on top of that list, but can never remove one."
+		)
+		return (
+			STATE_SITE_CONFIG,
+			f"<b>The allow-list is ON, and locked by {_code('site_config.json')}.</b> "
+			f"BTU Tasks can call <i>only</i> functions under {_code('btu')} and the prefixes set there. "
+			"<i>Nobody can change this from the Desk.</i>",
+			blocked + extra,
+		)
+	return (
+		STATE_TABLE,
+		f"<b>The allow-list is ON.</b> BTU Tasks can call <i>only</i> functions under {_code('btu')} and "
+		"the prefixes in the table below.",
+		blocked,
+	)
+
+
+def _warnings(
+	policy: TaskPolicy, scheduled_user: str, rows: list[tuple[str, str]], outside: list[str]
+) -> list[dict[str, str]]:
+	"""The warnings that apply to the current configuration. Each is ``{code, severity, html}``.
+
+	Values that come from users (a Task's path, a site_config.json entry) are escaped.
+	"""
+	found: list[dict[str, str]] = []
+	if not policy.enforced:
+		found.append(
+			{
+				"code": "open",
+				"severity": "orange",
+				"html": f"<b>Anyone who can write a BTU Task can run any code the workers can</b>, as "
+				f"<b>{_escaped(scheduled_user)}</b>. Restrict which functions Tasks may call.",
+			}
+		)
+	if scheduled_user == "Administrator":
+		found.append(
+			{
+				"code": "administrator",
+				"severity": "orange",
+				"html": "<b>Scheduled Tasks run as Administrator.</b> Create a dedicated, low-privilege user "
+				"and choose it in <i>Run Scheduled Tasks As</i> (Misc tab).",
+			}
+		)
+	risky = [(name, text) for name, text in rows if risky_module_for(text)]
+	if risky and not policy.enforced:
+		shown = "".join(
+			f"<li>{_escaped(name)}: {_code(text)}</li>" for name, text in risky[: MAX_TASKS_SHOWN * 2]
+		)
+		more = len(risky) - MAX_TASKS_SHOWN * 2
+		tail = f"<li><i>and {more} more</i></li>" if more > 0 else ""
+		found.append(
+			{
+				"code": "risky_tasks",
+				"severity": "orange",
+				"html": f"<b>{len(risky)} Task{'s' if len(risky) != 1 else ''} call functions that can run "
+				f"commands or change files:</b><ul>{shown}{tail}</ul>",
+			}
+		)
+	for problem in policy.problems:
+		found.append({"code": "problem", "severity": "red", "html": _escaped(problem)})
+	if outside:
+		found.append(
+			{
+				"code": "outside_site_config",
+				"severity": "orange",
+				"html": "<b>These table rows are not covered by the </b>"
+				f"{_code('site_config.json')} list, so <b>nothing under them can run</b>: "
+				+ ", ".join(_code(each) for each in outside),
+			}
+		)
+	return found
+
+
 def policy_status() -> dict[str, Any]:
 	"""Everything the BTU Configuration form shows about the allow-list."""
 	policy = current_policy()
@@ -326,16 +429,33 @@ def policy_status() -> dict[str, Any]:
 		frappe.db.get_single_value(CONFIGURATION_DOCTYPE, "scheduled_task_user") or "Administrator"
 	)
 	rows = _task_rows()
+	outside = (
+		prefixes_outside(policy.additional_prefixes, policy.prefixes)
+		if policy.source == SOURCE_SITE_CONFIG
+		else []
+	)
+	state, headline, explanation = _summary(policy)
+	warnings = _warnings(policy, scheduled_user, rows, outside)
+	if policy.source == SOURCE_SITE_CONFIG:
+		site_config_prefixes: list[str] | None = list(policy.prefixes)
+		table_prefixes = list(policy.additional_prefixes)
+	elif policy.source == SOURCE_CONFIGURATION:
+		site_config_prefixes, table_prefixes = None, list(policy.prefixes)
+	else:
+		site_config_prefixes, table_prefixes = None, []
 	return {
+		"state": state,
+		"headline": headline,
+		"explanation": explanation,
+		"warnings": warnings,
+		"warning_count": len(warnings),
+		"site_config_prefixes": site_config_prefixes,
+		"table_prefixes": table_prefixes,
 		"enforced": policy.enforced,
 		"source": policy.source,
 		"prefixes": list(policy.prefixes),
 		"additional_prefixes": list(policy.additional_prefixes),
-		"additional_prefixes_outside_site_config": prefixes_outside(
-			policy.additional_prefixes, policy.prefixes
-		)
-		if policy.source == SOURCE_SITE_CONFIG
-		else [],
+		"additional_prefixes_outside_site_config": outside,
 		"built_in_prefixes": list(BUILT_IN_PREFIXES),
 		"problems": list(policy.problems),
 		"site_config_key": SITE_CONFIG_KEY,

@@ -85,6 +85,19 @@ minutes. See [Run Later](../using/run-later.md#set-up-the-poller-first).
 The worker couldn't import the function. Check the path for typos, check that the app is installed
 on the bench where the worker runs, and restart the workers after a deploy.
 
+## Task Log says the function is not on the allow-list
+
+A Task is **Failed** with a message like *"Function 'myapp.tasks.run' is not on this site's allow-list
+of Task functions"*, or a Task will not save or run. The site restricts which functions Tasks may call,
+and this one is outside the list.
+
+- Open **BTU Configuration → Security**. It says where the list comes from, and the allowed prefixes.
+- To allow the function, add its prefix to the table (a System Manager), or to `site_config.json` and
+  `bench restart` if the limit is set there. See
+  [Restricting which functions Tasks can call](../using/task-allow-list.md).
+- If the message says the function *resolves to a function defined in* another module (for example
+  `posix`), that module needs to be on the list too.
+
 ## RQ job failed with a pickling error
 
 Something passed a Python object (such as a Document or a function) instead of plain values. Pass

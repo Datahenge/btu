@@ -1,40 +1,57 @@
 # Restricting which functions Tasks can call
 
-A BTU Task stores the path of a Python function, such as `myapp.tasks.nightly.run`. BTU imports that
-module and calls the function. Whoever can write a Task therefore chooses what code your workers run,
-and scheduled Tasks run as the **Run Scheduled Tasks As** user (Administrator by default). A Task
-whose function is `os.system` is a shell.
+**By default, a BTU Task can call *any* Python function on your server.** The **allow-list** is an
+optional setting that changes this: once it is on, Tasks can call **only** the modules you list, and
+***everything else is blocked***.
 
-For most sites that is fine: only trusted administrators can write Tasks. If yours is not one of them,
-you can limit Tasks to the packages you list. This is called the **allow-list**.
-
-**It is off by default.** Until you set a list, nothing changes: any importable function is allowed,
-exactly as in earlier versions.
+!!! abstract "In one minute"
+    - **It is off by default.** Until you set a list, nothing changes. Upgrading does not turn it on.
+    - **It is an *allow*-list, not a block-list.** You list what is *permitted*. BTU does not keep a
+      list of "dangerous" modules to reject, so new or unknown code is blocked until you add it.
+    - **When it is on, BTU Tasks can call only** functions under `btu` (always allowed) and the
+      prefixes you list. This is checked when a Task is **saved**, and again **every time it runs**.
+    - **There are two places to set the list**: `site_config.json` (**no one can change it from the
+      Desk**) and a table on BTU Configuration (**any System Manager can edit it**). If you use both,
+      a function must pass **both**.
+    - **Why bother?** Anyone who can write a BTU Task chooses what code your workers run, as the
+      user scheduled Tasks run as. The allow-list limits that to code you have chosen.
 
 ## How the list works
 
-The list holds **module prefixes**. A prefix matches the module itself and everything below it, on
-whole names:
+The list holds **module prefixes**. A prefix matches that module and *everything below it*, on whole
+names:
 
-| Prefix | Allows | Does not allow |
-|--------|--------|----------------|
+| Prefix | Allows | Does *not* allow |
+|--------|--------|------------------|
 | `myapp.tasks` | `myapp.tasks.run`, `myapp.tasks.nightly.run` | `myapp.other.run`, `myapp.tasksx.run`, `myapp_evil.tasks.run` |
 | `myapp` | everything in `myapp` | `myapp_evil.run` |
 
-BTU's own package, `btu`, is always allowed. A trailing `.` or `.*` is ignored.
+BTU's own package, `btu`, is **always allowed**. A trailing `.` or `.*` on a prefix is ignored.
 
 When a list is in force, BTU checks **twice**:
 
 1. **The text of the path**, before anything is imported. A path outside the list is refused, and its
    module is never loaded.
-2. **Where the function is really defined.** A path such as `myapp.tasks.os.system` starts with an
-   allowed prefix, but it resolves to `os.system`, which is defined in `posix`. BTU refuses it. For the
-   same reason, allowing `os` alone does not allow `os.getcwd` (it is defined in `posix`); you would
-   list both.
+2. **Where the function is really defined.** `myapp.tasks.os.system` starts with an allowed prefix,
+   but it resolves to `os.system`, which lives in `posix`. BTU refuses it. For the same reason,
+   allowing `os` alone does not allow `os.getcwd` (it is defined in `posix`); you would list both.
 
 The checks run when a Task is **saved**, when it is run from the **web server**, and every time a
-**worker** runs it. A Task saved before you turned the list on is still checked when it runs. If the
-check fails in a worker, the run is logged as Failed with the reason; nothing is called.
+**worker** runs it. A Task saved *before* you turned the list on is still checked when it runs.
+
+### What a blocked Task looks like
+
+| Where | What happens |
+|-------|--------------|
+| Saving a Task | The save is refused, with a message naming the function and the allowed prefixes. |
+| **Run via RQ Worker**, **Run on Web Server** | Refused immediately. Nothing is queued, imported or called. |
+| A scheduled run | The run is logged as **Failed** in the Task Log, with the reason. Nothing is called. |
+| The Task form | A red banner says the function is not allowed. |
+
+### How to block everything except BTU
+
+Set the list to just `btu`: `["btu"]`. An *empty* list means "off", so to block everything you must
+list `btu` explicitly.
 
 ## Two places to set the list
 
@@ -42,19 +59,20 @@ check fails in a worker, the run is logged as Failed with the reason; nothing is
 |--|--------------------|----------------------------------|
 | Key or field | `btu_allowed_task_prefixes` | **Allowed Task Prefixes** table |
 | Who can change it | Whoever can edit files on the server | Any System Manager |
-| Use it to | Set a limit that Desk users cannot change | Manage the list day to day |
+| Use it to | Set a limit that Desk users **cannot** change | Manage the list day to day |
 
-**You can use both. A function must pass every list that is set.** The table can add more
-restrictions on top of `site_config.json`, but it can never remove one that `site_config.json`
-defines. A System Manager can only make the limit stricter from the Desk, never looser. For example:
+**You can use both. A function must pass every list that is set.** The table can add **more
+restrictions** on top of `site_config.json`, but it can **never remove** one that `site_config.json`
+defines. A System Manager can therefore only make the limit stricter from the Desk, never looser. For
+example:
 
 | `site_config.json` | Table | A function under... | Runs? |
 |--------------------|-------|---------------------|-------|
-| `myapp`, `otherapp` | (empty) | `myapp.tasks` | Yes |
+| `myapp`, `otherapp` | *(empty)* | `myapp.tasks` | Yes |
 | `myapp`, `otherapp` | `myapp.tasks` | `myapp.tasks` | Yes |
-| `myapp`, `otherapp` | `myapp.tasks` | `myapp.reports` | No: the table adds a restriction |
-| `myapp`, `otherapp` | `myapp.tasks` | `otherapp.jobs` | No: the table adds a restriction |
-| `myapp` | `os` | `os.system` | No: `site_config.json` does not allow `os`, and the table cannot |
+| `myapp`, `otherapp` | `myapp.tasks` | `myapp.reports` | **No**: the table adds a restriction |
+| `myapp`, `otherapp` | `myapp.tasks` | `otherapp.jobs` | **No**: the table adds a restriction |
+| `myapp` | `os` | `os.system` | **No**: `site_config.json` does not allow `os`, and the table cannot |
 
 A table row that `site_config.json` does not cover lets nothing through, so BTU warns you when you
 save it. To set the `site_config.json` list:
@@ -68,7 +86,7 @@ bench restart
 start, so they keep using the old value until they are restarted. Changes to the table on BTU
 Configuration take effect at once, with no restart.
 
-If the value is set but unusable (a typo, a number, entries that are not module names), BTU does not
+If the value is set but unusable (a typo, a number, entries that are not module names), BTU does **not**
 switch the list off. It allows only `btu`, and the Security tab shows what was wrong.
 
 !!! note
@@ -78,44 +96,85 @@ switch the list off. It allows only `btu`, and the Security tab shows what was w
 ## Turning it on without breaking anything
 
 1. Open **BTU Configuration**, **Security** tab.
-2. Choose **Suggest from existing Tasks**. BTU groups your Tasks by package (`myapp.tasks`,
-   `otherapp.jobs`, ...) and counts them. Entries that can run commands or change files start
-   unchecked.
+2. Choose **Suggest from existing Tasks**. BTU groups your Tasks by package and says which Tasks use
+   each one and what they call, for example *"Used by 1 BTU Task: BTU-000000045 calls `os.getcwd`"*.
+   Entries that give Tasks operating-system access (such as `os` or `subprocess`) start **unticked**.
 3. Choose **Preview** to see which Tasks the list would block. It checks the text of each path only.
 4. Choose **Add to table**, review the rows, and **Save**.
 
-The suggestion starts from what your Tasks use today, so turning the list on does not stop them.
+The suggestion starts from what your Tasks use today, so turning the list on does not stop them. It is
+a starting point, not a safety review: *every* package you allow can run code.
+
+Other apps that create Tasks through BTU's API (for example one-shot Tasks) are held to the list too,
+so their packages need to be on it.
 
 ### Getting the `site_config.json` command
 
 **Add to table** fills the table, which a System Manager can edit. To make the limit one they cannot
 change, use the **Suggest site_config.json List** button at the top of BTU Configuration instead:
 
-1. Choose **Suggest site_config.json List**. It offers the same suggestions, with risky entries
-   unchecked.
+1. Choose **Suggest site_config.json List**. It offers the same suggestions.
 2. Tick the prefixes you want. The command below the list updates as you tick.
 3. Choose **Copy command**, and run it on the server. It ends with `bench restart`, because the web
    server and workers read `site_config.json` only when they start.
 
-If `site_config.json` already sets a list, the dialog says so: running the command replaces it.
+If `site_config.json` already sets a list, the dialog says so: running the command *replaces* it.
 
-Other apps that create Tasks through BTU's API (for example one-shot Tasks) are held to the list too,
-so their packages need to be on it.
+## Warnings
 
-## Warnings while the list is off
+The Security tab has a section called **Warnings for the Current Configuration**. It is worked out from
+the configuration shown above it, and changes when that does. When there is at least one warning, the
+top of BTU Configuration shows a count and a link to the Security tab.
 
-With no list, BTU still tells you when something looks risky:
+| Warning | When | What to do |
+|---------|------|------------|
+| **Anyone who can write a BTU Task can run any code the workers can** | The allow-list is off. | Turn it on. |
+| **Scheduled Tasks run as Administrator** | *Run Scheduled Tasks As* is Administrator or blank. | [Use a dedicated user](#run-scheduled-tasks-as-a-dedicated-user). |
+| **N Tasks call functions that can run commands or change files** | The list is off, and a Task calls `os`, `subprocess`, `shutil`, `builtins` or a similar module. Listed by name. | Review them. They are blocked once a list is on, unless you allow them. |
+| *(red)* **a problem with the `site_config.json` value** | The value is set but unusable. | Fix the value. BTU allows only `btu` until you do. |
+| **Table rows not covered by `site_config.json`** | A row sits outside the `site_config.json` list. | Remove the row. Nothing under it can run. |
 
-- Saving a Task that calls a function from `os`, `subprocess`, `shutil`, `builtins`, `sys`,
-  `importlib` and similar modules shows an orange warning. The Task form shows a banner. Nothing is
-  blocked.
-- The Security tab lists existing Tasks like that.
-- If scheduled Tasks run as **Administrator**, the Security tab suggests a dedicated, low-privilege
-  user. Choose it in **Run Scheduled Tasks As** (Misc tab).
+Saving a Task that calls one of those modules also shows a warning on an unrestricted site. Nothing is
+blocked unless a list is on.
+
+## Run Scheduled Tasks as a dedicated user
+
+Every scheduled Task runs **as the user you choose** in **BTU Configuration → Run Scheduled Tasks As**
+(Misc tab). If it is blank, that user is **Administrator**, which can do everything.
+
+A function can only do what that user is allowed to do, so give it a user with **only the roles your
+Tasks need**:
+
+1. Create a User, for example `btu-tasks@yourcompany.com`, and give it the roles your Task functions
+   require. Do not give it System Manager unless a Task needs it.
+2. Choose that User in **Run Scheduled Tasks As**, and save.
+3. Run a Task by hand and check its Task Log. A permission error means the user needs one more role.
+
+This is separate from the user the **BTU Scheduler** signs in as, which needs only the **BTU
+Scheduler** role and never runs your functions. See
+[Writing task functions](../writing-task-functions.md#who-the-function-runs-as).
 
 ## What this does not do
 
-- It limits **which function** a Task calls. It does not limit what an allowed function does.
-- A System Manager can still change an allowed package's own code, if they can change the server.
+- It limits **which function** a Task calls. It does **not** limit what an allowed function does.
+- It is **not** a sandbox. Code you allow runs with full access to the worker.
 - Task arguments are readable by anyone with read access to the Task, and by the BTU Scheduler role.
   Do not put secrets in them.
+
+## Questions
+
+**Why an allow-list, and not a list of dangerous modules to block?**
+A block-list can never be complete. Any installed package, Frappe included, contains functions that
+delete data or run SQL, and a package added next year would not be on it. An allow-list fails safe:
+what you did not list does not run.
+
+**Does turning it on stop my existing Tasks?**
+Only if they call something you did not list. Use **Suggest from existing Tasks** and **Preview** first.
+
+**My Task was blocked after an upgrade. Why?**
+Upgrading never turns the list on. Someone, or a `site_config.json` change, set one. Check the Security
+tab: it says where the list comes from.
+
+**How do I allow one more package?**
+Add its prefix to the table (a System Manager), or to `site_config.json` (then `bench restart`) if the
+limit is set there.

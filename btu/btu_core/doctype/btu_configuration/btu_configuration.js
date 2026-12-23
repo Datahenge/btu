@@ -16,6 +16,56 @@ function btuDescribeSuggestion(each) {
 	return `<b>${esc(each.prefix)}</b><br><span class="text-muted">${used}: ${[shown.join('; '), more].filter(Boolean).join('; ')}</span>`;
 }
 
+// ---- Security tab: pure functions that turn the server's policy status into HTML ----------------------
+// `headline`, `explanation` and each warning's `html` are built (and escaped) on the server. Everything
+// else that comes from a user is escaped here.
+
+function btuRender(frm, fieldname, html) {
+	const field = frm.get_field(fieldname);
+	if (field) {
+		field.$wrapper.html(html);
+	}
+}
+
+function btuValues(prefixes, none_text) {
+	const esc = frappe.utils.escape_html;
+	return prefixes && prefixes.length
+		? prefixes.map((each) => `<code>${esc(each)}</code>`).join(', ')
+		: `<i class="text-muted">${none_text}</i>`;
+}
+
+function btuPolicySummaryHtml(policy) {
+	// The two sentences first, then a small table that shows where the list comes from.
+	const site_config_value = policy.site_config_prefixes === null
+		? `<i class="text-muted">${__('not set')}</i>`
+		: btuValues(policy.site_config_prefixes, __('empty'));
+	const rows = [
+		[`<code>site_config.json</code><br><span class="text-muted"><i>${__('key')} <code>${frappe.utils.escape_html(policy.site_config_key)}</code></i></span>`,
+			__('Whoever can edit files on the server'), site_config_value],
+		[`${__('The table below')}<br><span class="text-muted"><i>${__('Allowed Task Prefixes')}</i></span>`,
+			__('Any System Manager'), btuValues(policy.table_prefixes, __('empty'))],
+		[`<b>${__('Always allowed')}</b>`, `<i>${__('Nobody can remove it')}</i>`, btuValues(policy.built_in_prefixes, '')],
+	];
+	const body = rows.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td></tr>`).join('');
+	return `<div style="font-size: var(--text-lg); margin-bottom: 4px;">${policy.headline}</div>` +
+		`<div style="margin-bottom: 12px;">${policy.explanation}</div>` +
+		`<table class="table table-bordered table-sm" style="max-width: 760px;">` +
+		`<thead><tr><th>${__('Where the list is set')}</th><th>${__('Who can change it')}</th><th>${__('Current value')}</th></tr></thead>` +
+		`<tbody>${body}</tbody></table>`;
+}
+
+function btuPolicyWarningsHtml(policy) {
+	// Each warning is one block; red for something that is broken, orange for something to consider.
+	const intro = `<p class="text-muted"><i>${__('These warnings are worked out from the configuration shown above, and change when it does.')}</i></p>`;
+	if (!policy.warnings || !policy.warnings.length) {
+		return intro + `<div class="alert alert-success"><b>${__('No warnings.')}</b> ${__('The current configuration has nothing to flag.')}</div>`;
+	}
+	const blocks = policy.warnings.map((warning) =>
+		`<div class="alert ${warning.severity === 'red' ? 'alert-danger' : 'alert-warning'}">${warning.html}</div>`
+	).join('');
+	return intro + blocks;
+}
+
 // Copyright (c) 2021-2026, Datahenge LLC and contributors
 // For license information, please see license.txt
 
@@ -86,45 +136,34 @@ frappe.ui.form.on('BTU Configuration', {
 	}
 
 	,show_task_policy: function (frm) {
-		// Security tab: say what limits which functions Tasks may call, and where that limit comes from.
+		// Security tab: what the allow-list is doing, where it is set, and what to watch out for.
 		const policy = (frm.doc.__onload || {}).btu_task_policy;
-		const field = frm.get_field('task_policy_html');
-		if (!policy || !field) {
+		if (!policy) {
 			return;
 		}
-		const esc = frappe.utils.escape_html;
-		const lines = [];
-		if (!policy.enforced) {
-			lines.push(`<div class="alert alert-warning"><b>${__('Unrestricted.')}</b> ` +
-				__('A Task can call any Python function on this server, and scheduled Tasks run as {0}. Anyone who can write a BTU Task can therefore run any code the worker can.', [esc(policy.scheduled_task_user)]) +
-				` ${__('To restrict it, use "Suggest from existing Tasks" below, or set {0} in site_config.json.', [`<code>${esc(policy.site_config_key)}</code>`])}</div>`);
-		} else if (policy.source === 'site_config') {
-			const extra = policy.additional_prefixes || [];
-			lines.push(`<div class="alert alert-info"><b>${__('Locked by site_config.json.')}</b> ` +
-				__('A System Manager cannot remove these: {0}. "btu" is always allowed.', [`<code>${esc(policy.prefixes.join(', ') || '-')}</code>`]) +
-				` ${extra.length
-					? __('The table below adds more restrictions: a function must also be under one of {0}.', [`<code>${esc(extra.join(', '))}</code>`])
-					: __('The table below can add more restrictions on top of them, but never remove any.')}</div>`);
-			const outside = policy.additional_prefixes_outside_site_config || [];
-			if (outside.length) {
-				lines.push(`<div class="alert alert-warning">${__('Not covered by the site_config.json list, so nothing under them can run: {0}', [`<code>${esc(outside.join(', '))}</code>`])}</div>`);
-			}
-		} else {
-			lines.push(`<div class="alert alert-info"><b>${__('Restricted by the table below.')}</b> ` +
-				__('Allowed prefixes: {0}. "btu" is always allowed.', [`<code>${esc(policy.prefixes.join(', '))}</code>`]) +
-				` ${__('A System Manager can edit this table. For a limit they cannot change, set {0} in site_config.json: {1}', [`<code>${esc(policy.site_config_key)}</code>`, `<code>${esc(policy.site_config_example)}</code>`])}</div>`);
+		btuRender(frm, 'task_policy_html', btuPolicySummaryHtml(policy));
+		btuRender(frm, 'task_warnings_html', btuPolicyWarningsHtml(policy));
+		frm.events.show_security_banner(frm, policy);
+	}
+
+	,show_security_banner: function (frm, policy) {
+		// The same warnings are listed under "Warnings for the Current Configuration" on the Security tab.
+		// Here, at the top of the form with the other warnings, only the count and a way to get there.
+		if (!policy.warning_count) {
+			return;
 		}
-		for (const problem of policy.problems || []) {
-			lines.push(`<div class="alert alert-danger">${esc(problem)}</div>`);
-		}
-		if (policy.runs_as_administrator) {
-			lines.push(`<div class="alert alert-warning">${__('Scheduled Tasks run as Administrator. Create a dedicated, low-privilege user and choose it in "Run Scheduled Tasks As" (Misc tab).')}</div>`);
-		}
-		if (!policy.enforced && (policy.risky_tasks || []).length) {
-			const items = policy.risky_tasks.map((each) => `<li>${esc(each.task)}: <code>${esc(each.function_string)}</code></li>`).join('');
-			lines.push(`<div class="alert alert-warning">${__('These Tasks call functions that can run commands or change files:')}<ul>${items}</ul></div>`);
-		}
-		field.$wrapper.html(lines.join(''));
+		const how_many = policy.warning_count == 1
+			? __('1 warning')
+			: __('{0} warnings', [policy.warning_count]);
+		frm.set_intro(
+			`<b>${__('Security:')}</b> ${how_many} ${__('about which functions BTU Tasks may call.')} ` +
+			`<a href="#" class="btu-open-security">${__('See the Security tab')}</a>`,
+			'orange'
+		);
+		frm.layout.message.find('.btu-open-security').off('click').on('click', (event) => {
+			event.preventDefault();
+			frm.scroll_to_field('task_warnings_html');
+		});
 	}
 
 	,btn_suggest_task_prefixes: function (frm) {

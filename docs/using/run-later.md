@@ -49,7 +49,7 @@ Create one in the Desk, or from code. The key fields:
 | Content Type | A label for the kind of work, for your own filtering. |
 | Hold Until | Don't run before this date and time. |
 | BTU Task ID | Run this existing Task. |
-| Create new task | Instead, create a *One-Shot* Task to run, using **New Task Name**, **New Task Function Path**, and **BTU Task Arguments**. |
+| Create new task | Instead, create a *One-Shot* Task to run, using **New Task Name**, **New Task Function Path**, and **BTU Task Arguments**. If your site uses the [allow-list](task-allow-list.md), the function path must be on it, or the Task is refused. |
 | Redis Queue | The queue the work goes to. |
 | Retry Until / Do not retry | See [Retries](#retries). |
 | Execution Status | **Pending Future** (waiting), **In-Progress**, **Completed**, or **Abandoned**. |

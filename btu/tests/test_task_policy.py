@@ -10,6 +10,7 @@ import importlib
 import inspect
 import json
 import os
+import re
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,6 +33,7 @@ from btu.btu_core.task_policy import (
 )
 
 BTU_PACKAGE = Path(task_policy.__file__).resolve().parent.parent
+REPOSITORY_ROOT = BTU_PACKAGE.parent
 
 
 def _plain(function):
@@ -914,6 +916,171 @@ class TestPolicyStatus(unittest.TestCase):
 		self.assertLessEqual(len(self._status(UNRESTRICTED, "u", rows)["risky_tasks"]), 10)
 
 
+class TestPolicySummary(unittest.TestCase):
+	"""The two sentences at the top of the Security tab."""
+
+	def _summary(self, policy: TaskPolicy):
+		return task_policy._summary(policy)
+
+	def test_off(self) -> None:
+		state, headline, explanation = self._summary(UNRESTRICTED)
+		self.assertEqual(state, task_policy.STATE_OFF)
+		self.assertIn("<b>The allow-list is OFF.</b>", headline)
+		self.assertIn("<i>any</i> Python function", headline)
+		self.assertIn("Everything not listed is then blocked", explanation)
+
+	def test_on_from_the_table(self) -> None:
+		state, headline, explanation = self._summary(_policy("myapp"))
+		self.assertEqual(state, task_policy.STATE_TABLE)
+		self.assertIn("<b>The allow-list is ON.</b>", headline)
+		self.assertIn("<i>only</i>", headline)
+		self.assertIn("<code>btu</code>", headline)
+		self.assertIn("table below", headline)
+		self.assertIn("Everything else is blocked", explanation)
+
+	def test_on_and_locked_by_site_config(self) -> None:
+		state, headline, _ = self._summary(TaskPolicy(("myapp",), SOURCE_SITE_CONFIG))
+		self.assertEqual(state, task_policy.STATE_SITE_CONFIG)
+		self.assertIn("<b>The allow-list is ON, and locked by <code>site_config.json</code>.</b>", headline)
+		self.assertIn("<i>Nobody can change this from the Desk.</i>", headline)
+
+	def test_the_second_sentence_says_what_the_table_can_do_on_top_of_site_config(self) -> None:
+		without = self._summary(TaskPolicy(("a",), SOURCE_SITE_CONFIG))[2]
+		with_rows = self._summary(TaskPolicy(("a",), SOURCE_SITE_CONFIG, additional_prefixes=("a.x",)))[2]
+		self.assertIn("can add <i>more</i> restrictions", without)
+		self.assertIn("adds <i>more</i> restrictions", with_rows)
+		for text in (without, with_rows):
+			self.assertIn("never remove one", text.replace("can never remove one", "never remove one"))
+
+	def test_every_state_says_blocking_happens_on_save_and_on_every_run(self) -> None:
+		for policy in (UNRESTRICTED, _policy("a"), TaskPolicy(("a",), SOURCE_SITE_CONFIG)):
+			with self.subTest(source=policy.source):
+				self.assertIn("<i>and</i> every time it runs", self._summary(policy)[2])
+
+	def test_the_summary_is_short(self) -> None:
+		"""Clear and concise: each part is a sentence or two, not a paragraph."""
+		import re
+
+		for policy in (
+			UNRESTRICTED,
+			_policy("a"),
+			TaskPolicy(("a",), SOURCE_SITE_CONFIG, additional_prefixes=("a.x",)),
+		):
+			_, headline, explanation = self._summary(policy)
+			for text in (headline, explanation):
+				plain = re.sub(r"<[^>]+>", "", text)
+				self.assertLessEqual(len(re.findall(r"[.!?](?:\s|$)", plain)), 3, plain)
+				self.assertLessEqual(len(plain), 330, plain)
+
+
+class TestPolicyWarnings(unittest.TestCase):
+	"""The warnings listed on the Security tab, and counted in the banner at the top of the form."""
+
+	def _codes(self, policy: TaskPolicy, user: str = "ops@example.com", rows=(), outside=()) -> list[str]:
+		return [each["code"] for each in task_policy._warnings(policy, user, list(rows), list(outside))]
+
+	def test_an_open_site_run_as_administrator_with_a_risky_task_has_three_warnings(self) -> None:
+		codes = self._codes(UNRESTRICTED, "Administrator", rows=[("T1", "os.system")])
+		self.assertEqual(codes, ["open", "administrator", "risky_tasks"])
+
+	def test_a_locked_down_site_with_a_dedicated_user_has_none(self) -> None:
+		self.assertEqual(self._codes(_policy("myapp")), [])
+		self.assertEqual(self._codes(TaskPolicy(("myapp",), SOURCE_SITE_CONFIG)), [])
+
+	def test_administrator_is_flagged_even_when_the_list_is_on(self) -> None:
+		self.assertEqual(self._codes(_policy("myapp"), "Administrator"), ["administrator"])
+
+	def test_risky_tasks_are_only_listed_while_the_list_is_off(self) -> None:
+		rows = [("T1", "os.system")]
+		self.assertIn("risky_tasks", self._codes(UNRESTRICTED, rows=rows))
+		self.assertNotIn("risky_tasks", self._codes(_policy("os"), rows=rows))
+
+	def test_an_open_site_without_risky_tasks_only_gets_the_open_warning(self) -> None:
+		self.assertEqual(self._codes(UNRESTRICTED, rows=[("T1", "platform.node")]), ["open"])
+
+	def test_problems_are_red_and_the_rest_are_orange(self) -> None:
+		policy = TaskPolicy(("a",), SOURCE_SITE_CONFIG, problems=("Ignored entry 'x'",))
+		warnings = task_policy._warnings(policy, "u", [], [])
+		self.assertEqual([(each["code"], each["severity"]) for each in warnings], [("problem", "red")])
+		for each in task_policy._warnings(UNRESTRICTED, "Administrator", [("T1", "os.system")], []):
+			self.assertEqual(each["severity"], "orange")
+
+	def test_rows_outside_site_config_are_named(self) -> None:
+		warnings = task_policy._warnings(_policy("a"), "u", [], ["os", "zzz"])
+		self.assertEqual([each["code"] for each in warnings], ["outside_site_config"])
+		self.assertIn("<code>os</code>", warnings[0]["html"])
+		self.assertIn("<code>zzz</code>", warnings[0]["html"])
+		self.assertIn("nothing under them can run", warnings[0]["html"])
+
+	def test_the_risky_task_count_is_pluralised(self) -> None:
+		one = task_policy._warnings(UNRESTRICTED, "u", [("T1", "os.system")], [])[-1]["html"]
+		two = task_policy._warnings(UNRESTRICTED, "u", [("T1", "os.system"), ("T2", "shutil.rmtree")], [])[
+			-1
+		]["html"]
+		self.assertIn("1 Task call functions", one)
+		self.assertIn("2 Tasks call functions", two)
+
+	def test_a_long_list_of_risky_tasks_is_cut_short_and_says_so(self) -> None:
+		rows = [(f"T{i}", "os.system") for i in range(30)]
+		html = task_policy._warnings(UNRESTRICTED, "u", rows, [])[-1]["html"]
+		self.assertIn("30 Tasks", html)
+		self.assertEqual(html.count("<li>") - 1, task_policy.MAX_TASKS_SHOWN * 2)
+		self.assertIn("and 20 more", html)
+
+	def test_everything_that_came_from_a_user_is_escaped(self) -> None:
+		nasty = "<img src=x onerror=alert(1)>"
+		policy = TaskPolicy(("a",), SOURCE_SITE_CONFIG, problems=(f"Ignored entry {nasty}",))
+		for warning in task_policy._warnings(policy, nasty, [(nasty, f"os.{nasty}")], [nasty]):
+			with self.subTest(code=warning["code"]):
+				self.assertNotIn("<img", warning["html"])
+		open_site = task_policy._warnings(UNRESTRICTED, nasty, [(nasty, "os.system")], [])
+		self.assertTrue(all("<img" not in each["html"] for each in open_site))
+		self.assertIn("&lt;img", open_site[0]["html"])
+
+
+class TestPolicyStatusForTheTab(unittest.TestCase):
+	def _status(self, policy: TaskPolicy, user="ops@example.com", rows=()):
+		database = mock.MagicMock()
+		database.get_single_value.return_value = user
+		with (
+			mock.patch.object(task_policy, "current_policy", return_value=policy),
+			mock.patch.object(frappe, "db", database),
+			mock.patch.object(frappe, "local", SimpleNamespace(site="s1")),
+			mock.patch.object(task_policy, "_task_rows", return_value=list(rows)),
+		):
+			return task_policy.policy_status()
+
+	def test_it_carries_the_summary_and_the_warnings(self) -> None:
+		status = self._status(UNRESTRICTED, "Administrator", [("T1", "os.system")])
+		self.assertEqual(status["state"], "off")
+		self.assertIn("OFF", status["headline"])
+		self.assertTrue(status["explanation"])
+		self.assertEqual(status["warning_count"], 3)
+		self.assertEqual(len(status["warnings"]), status["warning_count"])
+
+	def test_the_lists_are_reported_by_where_they_come_from(self) -> None:
+		off = self._status(UNRESTRICTED)
+		self.assertEqual((off["site_config_prefixes"], off["table_prefixes"]), (None, []))
+		table = self._status(_policy("a", "b"))
+		self.assertEqual((table["site_config_prefixes"], table["table_prefixes"]), (None, ["a", "b"]))
+		layered = self._status(TaskPolicy(("a",), SOURCE_SITE_CONFIG, additional_prefixes=("a.x",)))
+		self.assertEqual((layered["site_config_prefixes"], layered["table_prefixes"]), (["a"], ["a.x"]))
+		locked = self._status(TaskPolicy(("a",), SOURCE_SITE_CONFIG))
+		self.assertEqual((locked["site_config_prefixes"], locked["table_prefixes"]), (["a"], []))
+
+	def test_a_site_config_list_that_is_set_but_empty_of_usable_entries_is_not_reported_as_not_set(
+		self,
+	) -> None:
+		"""[] means 'not set'; a broken value means 'set, and nothing but btu allowed'."""
+		broken = self._status(TaskPolicy((), SOURCE_SITE_CONFIG, problems=("bad",)))
+		self.assertEqual(broken["site_config_prefixes"], [])
+		self.assertEqual(broken["warnings"][0]["severity"], "red")
+
+	def test_a_clean_locked_down_site_reports_no_warnings(self) -> None:
+		status = self._status(TaskPolicy(("a",), SOURCE_SITE_CONFIG))
+		self.assertEqual((status["warning_count"], status["warnings"]), (0, []))
+
+
 class TestBTUTaskValidate(unittest.TestCase):
 	"""Saving a Task: the allow-list is checked before the module is imported, and again on the resolved function."""
 
@@ -1281,6 +1448,79 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertIn("btu.btu_core.task_policy.get_task_prefix_suggestions", script)
 		self.assertIn("btu.btu_core.task_policy.preview_task_prefixes", script)
 		self.assertIn("btu_task_policy", script)
+
+	def test_the_security_tab_is_laid_out_as_summary_then_warnings_then_the_table(self) -> None:
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		order = document["field_order"]
+		tab = order.index("security_tab")
+		self.assertEqual(
+			order[tab:],
+			[
+				"security_tab",
+				"sb_task_policy",
+				"task_policy_html",
+				"sb_task_warnings",
+				"task_warnings_html",
+				"sb_task_prefixes",
+				"btn_suggest_task_prefixes",
+				"allowed_task_prefixes",
+			],
+		)
+		labels = {each["fieldname"]: each.get("label") for each in document["fields"]}
+		self.assertEqual(labels["sb_task_warnings"], "Warnings for the Current Configuration")
+
+	def test_the_fields_that_need_explaining_have_a_documentation_link_and_an_info_popover(self) -> None:
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		fields = {each["fieldname"]: each for each in document["fields"]}
+		docs = "https://btu.datahenge.com/using/task-allow-list/"
+		self.assertEqual(fields["allowed_task_prefixes"]["documentation_url"], docs + "#how-the-list-works")
+		user = fields["scheduled_task_user"]
+		self.assertEqual(user["show_description_on_click"], 1)
+		self.assertEqual(user["documentation_url"], docs + "#run-scheduled-tasks-as-a-dedicated-user")
+		self.assertIn("dedicated, low-privilege User", user["description"])
+
+	def test_the_documentation_links_point_at_headings_that_exist(self) -> None:
+		page = REPOSITORY_ROOT / "docs/using/task-allow-list.md"
+		if not page.exists():
+			self.skipTest("docs are not shipped with an installed copy of the app")
+		headings = {
+			"-".join(re.sub(r"[^\w\s-]", "", line.lstrip("# ").strip().lower()).split())
+			for line in page.read_text(encoding="utf-8").splitlines()
+			if line.startswith("#")
+		}
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		for each in document["fields"]:
+			url = each.get("documentation_url", "")
+			if "task-allow-list" in url:
+				with self.subTest(field=each["fieldname"]):
+					self.assertIn(url.split("#", 1)[1], headings)
+
+	def test_the_form_is_built_from_small_named_pieces(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		for name in (
+			"function btuPolicySummaryHtml",
+			"function btuPolicyWarningsHtml",
+			"function btuRender",
+			"function btuValues",
+		):
+			self.assertIn(name, script)
+		self.assertIn("These warnings are worked out from the configuration shown above", script)
+		self.assertIn("No warnings.", script)
+		self.assertIn("alert-danger", script)
+
+	def test_the_top_of_the_form_gets_a_count_and_a_link_not_the_whole_list(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("show_security_banner: function")
+		body = script[start : script.index("\n\n\t,", start)]
+		self.assertIn("policy.warning_count", body)
+		self.assertIn("frm.set_intro(", body)
+		self.assertIn("'orange'", body)
+		self.assertIn("frm.scroll_to_field('task_warnings_html')", body)
+		self.assertNotIn("policy.warnings", body)
 
 	def test_the_toolbar_has_its_own_button_for_the_site_config_list(self) -> None:
 		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
