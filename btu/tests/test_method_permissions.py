@@ -20,7 +20,9 @@ from unittest import mock
 
 import frappe
 
-from btu.btu_core import form_options, permissions, task_defaults
+from btu.btu_core import form_options, permissions, rq_admin, task_defaults
+from btu.btu_core.doctype.btu_configuration import btu_configuration
+from btu.btu_core.doctype.btu_configuration.btu_configuration import BTUConfiguration
 from btu.btu_core.doctype.btu_task import btu_task
 from btu.btu_core.doctype.btu_task.btu_task import BTUTask
 from btu.btu_core.doctype.btu_task_schedule.btu_task_schedule import BTUTaskSchedule
@@ -43,25 +45,12 @@ GUARD_CALLS = frozenset(
 # list is a security decision: say why. An entry that is no longer needed fails the audit below.
 #
 # NOTE: these reasons are Claude's review, pending Brian's confirmation.
-_CONFIGURATION = "btu/btu_core/doctype/btu_configuration/btu_configuration.py::BTUConfiguration"
-_READ_IS_SYSTEM_MANAGER_ONLY = (
-	"BTU Configuration is a Single DocType whose only permission row is System Manager, and "
-	"run_doc_method requires read, so no other role gets this far."
-)
-
 REVIEWED_UNGUARDED: dict[str, str] = {
 	"btu/btu_api/endpoints.py::test_ping": "Returns the constant 'pong' to any logged-in user: a connectivity check.",
 	"btu/btu_core/btu_email.py::Emailer.send": (
 		"Emailer is a plain class, not a Document, so run_doc_method cannot reach it; and frappe.get_attr() "
 		"imports everything before the last dot as a module, so /api/method cannot either."
 	),
-	f"{_CONFIGURATION}.button_send_hello_email": _READ_IS_SYSTEM_MANAGER_ONLY,
-	f"{_CONFIGURATION}.button_send_ping": _READ_IS_SYSTEM_MANAGER_ONLY,
-	f"{_CONFIGURATION}.button_resubmit_all_task_schedules": _READ_IS_SYSTEM_MANAGER_ONLY,
-	f"{_CONFIGURATION}.button_create_ping_task": (
-		_READ_IS_SYSTEM_MANAGER_ONLY + " It also inserts and submits through the permission-checked API."
-	),
-	f"{_CONFIGURATION}.button_reload_timezone_cache": _READ_IS_SYSTEM_MANAGER_ONLY,
 	"btu/btu_core/doctype/btu_task_data/btu_task_data.py::BTUTaskData.button_readme_clicked": (
 		"Only shows a fixed help message."
 	),
@@ -121,6 +110,14 @@ def _whitelisted_functions() -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncF
 		if "/tests/" in relative:
 			continue
 		yield from walk(ast.parse(path.read_text(encoding="utf-8")), relative, [])
+
+_CONFIGURATION_BUTTONS = (
+	BTUConfiguration.button_send_hello_email,
+	BTUConfiguration.button_send_ping,
+	BTUConfiguration.button_resubmit_all_task_schedules,
+	BTUConfiguration.button_create_ping_task,
+	BTUConfiguration.button_reload_timezone_cache,
+)
 
 
 class TestWhitelistedMethodAudit(unittest.TestCase):
@@ -232,6 +229,7 @@ class TestGuardedMethods(unittest.TestCase):
 			BTUTask.btn_run_on_webserver,
 			BTUTask.btn_push_into_queue,
 			BTUTaskSchedule.button_test_email_via_log,
+			*_CONFIGURATION_BUTTONS,
 		):
 			with self.subTest(method=method.__qualname__):
 				self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[method], ["POST"])
@@ -316,3 +314,78 @@ class TestReadOnlyHelpers(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestConfigurationButtons(unittest.TestCase):
+	"""The BTU Configuration buttons reload from the database and check write permission first."""
+
+	def test_every_button_refuses_without_permission(self) -> None:
+		"""A caller who fails the guard must not reach any side effect."""
+		for method in _CONFIGURATION_BUTTONS:
+			with self.subTest(method=method.__name__):
+				configuration = mock.MagicMock()
+				with (
+					mock.patch.object(
+						btu_configuration, "authorize_doc_method", side_effect=frappe.PermissionError
+					) as authorize,
+					mock.patch.object(btu_configuration.frappe, "get_doc") as get_doc,
+					mock.patch.object(btu_configuration, "send_hello_email_to_current_user") as send_email,
+					self.assertRaises(frappe.PermissionError),
+				):
+					_plain(method)(configuration)
+				authorize.assert_called_once_with(configuration)
+				get_doc.assert_not_called()
+				send_email.assert_not_called()
+
+
+class TestRqAdminEscaping(unittest.TestCase):
+	"""frappe.msgprint does not sanitize, so text from RQ jobs must be escaped first."""
+
+	PAYLOAD = "<img src=x onerror=alert(1)>"
+
+	def test_failed_job_list_escapes_description(self) -> None:
+		"""A job description carrying markup must not reach msgprint as markup."""
+		queue = mock.MagicMock()
+		queue.name = "default"
+		queue.failed_job_registry.get_job_ids.return_value = ["job-1"]
+		queue.fetch_job.return_value = mock.MagicMock(description=self.PAYLOAD)
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(rq_admin, "get_redis_conn"),
+			mock.patch.object(rq_admin.Queue, "all", return_value=[queue]),
+			mock.patch.object(frappe, "msgprint") as msgprint,
+		):
+			_plain(rq_admin.list_failed_jobs)()
+		message = msgprint.call_args.args[0]
+		self.assertNotIn("<img", message)
+		self.assertIn("&lt;img", message)
+
+	def test_job_details_escape_every_field(self) -> None:
+		"""The JSON dump of a job (description, result, traceback) is escaped; line breaks still work."""
+		queue = mock.MagicMock()
+		queue.fetch_job.return_value = object()
+		details = {"description": self.PAYLOAD, "execution_info": "line one\nline two"}
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(rq_admin, "get_redis_conn"),
+			mock.patch.object(rq_admin.Queue, "from_queue_key", return_value=queue),
+			mock.patch.object(rq_admin, "rq_job_to_dict", return_value=details),
+			mock.patch.object(frappe, "msgprint") as msgprint,
+		):
+			_plain(rq_admin.print_job_details)("default", "job-1")
+		message = msgprint.call_args.args[0]
+		self.assertNotIn("<img", message)
+		self.assertIn("<br>", message)
+
+	def test_unknown_job_message_escapes_arguments(self) -> None:
+		"""The caller's own job id and queue name are echoed back escaped."""
+		queue = mock.MagicMock()
+		queue.fetch_job.return_value = None
+		with (
+			mock.patch.object(frappe, "only_for"),
+			mock.patch.object(rq_admin, "get_redis_conn"),
+			mock.patch.object(rq_admin.Queue, "from_queue_key", return_value=queue),
+			mock.patch.object(frappe, "msgprint") as msgprint,
+		):
+			_plain(rq_admin.print_job_details)(self.PAYLOAD, self.PAYLOAD)
+		self.assertNotIn("<img", msgprint.call_args.args[0])

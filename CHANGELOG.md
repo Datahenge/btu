@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - **The BTU Task and BTU Task Schedule buttons accept POST only.** **Run on Web Server**, **Run via RQ Worker**, **Unlock (revert to Draft)** and **Test Email** were callable with GET, which Frappe's CSRF check does not cover. The form buttons already send POST, so nothing changes for users.
+- **The BTU Configuration buttons check permissions and accept POST only.** Send Hello Email, Send Ping, Resubmit All Task Schedules, Create Ping Task and Reload Timezone Cache now reload the document from the database and require write permission, as the BTU Task buttons do. **Create Ping Task** therefore uses the saved **Queue Name**, not an unsaved edit in the form.
+- **The RQ job tools escape job text.** **List Failed RQ Jobs**, **Describe Job** and **Delete Failed Jobs** now escape job descriptions, results, tracebacks and the values you type, before showing them. Before, markup in a job's text ran in the System Manager's browser.
 
 ## [16.2.1] - 2026-12-23
 
