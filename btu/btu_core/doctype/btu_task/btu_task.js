@@ -59,7 +59,7 @@ frappe.ui.form.on('BTU Task', {
 		frappe.msgprint(message);
 		frappe.call({
 			doc: frm.doc,
-			method: 'run_task_on_webserver',
+			method: 'btn_run_on_webserver',
 			callback: function (r) {
 				let log_message = ` <br>Check log '${r.message[2]}' for details.`;
 

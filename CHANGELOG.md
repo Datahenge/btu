@@ -4,6 +4,17 @@ All notable changes to Background Tasks Unleashed (BTU) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- **BTU Task and BTU Task Schedule actions now check permissions.** A request that called one of these through Frappe's `run_doc_method` needed only read permission, and the method then worked from the document in the request body instead of the database. Each action now reloads the document from the database and requires write permission: **Run on Web Server**, **Run via RQ Worker**, **Unlock (revert to Draft)**, and **Test Email** on a Task Schedule.
+- **`get_new_task_defaults` requires read permission on BTU Configuration, and `get_rq_queue_names` requires read permission on BTU Task.** Before, any signed-in user could call them.
+
+### Changed
+
+- **`BTUTask.run_task_on_webserver()` is no longer a whitelisted method.** The button now calls `btn_run_on_webserver()`, which also enforces **Run only from Workers** on the server (before, only the form hid the button). Python code is not affected: `run_task_on_webserver()` still runs a Task in the current process. Anything that called it over HTTP must call `btn_run_on_webserver` instead.
+
 ## [15.2.2] - 2026-12-13
 
 Fixes the In-Progress timeout check. No schema changes.
