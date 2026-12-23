@@ -1,6 +1,6 @@
 # Upgrade
 
-## Next release (not yet numbered)
+## BTU 16.3.0
 
 **Run `migrate` after upgrading.** This release adds a table to BTU Configuration, so it changes the
 schema:
