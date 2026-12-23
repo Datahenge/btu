@@ -41,7 +41,7 @@ it*, on whole names:
 | `myapp` | **Everything in the app**, now and in the future. | **Loosest.** |
 
 Allowing a module trusts everyone who will ever edit it. Allowing one function trusts only that
-function. **Suggest from existing Tasks** proposes package-level entries, because that is easy; to
+function. The **Module/Function** column of the table tells you which you have entered. **Suggest from existing Tasks** proposes package-level entries, because that is easy; to
 tighten the list, replace an entry with the full path of each function your Tasks call.
 
 BTU's own package, `btu`, is **always allowed**. A trailing `.` or `.*` on a prefix is ignored.
@@ -71,6 +71,22 @@ The checks run when a Task is **saved**, when it is run from the **web server**,
 
 Set the list to just `btu`: `["btu"]`. An *empty* list means "off", so to block everything you must
 list `btu` explicitly.
+
+### The Module/Function column
+
+When you save the table, BTU works out what each entry names and shows it in the **Module/Function**
+column, so you can see how exact each one is:
+
+| It shows | Meaning |
+|----------|---------|
+| **Module** | A module or package: everything under it is allowed. |
+| **Function**, **Class** | One exact function or class. |
+| **Method** | A method of a class. |
+| **Function or class** | A function or class, but BTU cannot say which without running the code (a compiled module, or a name brought in by `import *`). |
+| **Not found** | Nothing installed matches. Check for a typo: an entry that matches nothing allows nothing. |
+
+BTU works this out **without running any code**. It looks for the module on disk and reads its source;
+it does not import it.
 
 ## Two places to set the list
 

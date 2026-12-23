@@ -55,7 +55,9 @@ class BTUConfiguration(Document):
 				)
 			if prefix not in seen:
 				seen.add(prefix)
-				cleaned.append({"prefix": prefix, "notes": row.notes})
+				cleaned.append(
+					{"prefix": prefix, "notes": row.notes, "kind": task_policy.classify_entry(prefix)}
+				)
 		self.set(task_policy.CONFIGURATION_TABLE_FIELD, cleaned)
 
 		for prefix in risky_prefixes(seen):

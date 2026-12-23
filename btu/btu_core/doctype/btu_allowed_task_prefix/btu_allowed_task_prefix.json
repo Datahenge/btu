@@ -6,22 +6,34 @@
  "engine": "InnoDB",
  "field_order": [
   "prefix",
-  "notes"
+  "notes",
+  "kind"
  ],
  "fields": [
   {
-   "description": "A module path such as myapp.tasks. Matches that module and everything below it.",
+   "description": "A module (everything under it) or one exact function.",
    "fieldname": "prefix",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Module Prefix",
-   "reqd": 1
+   "label": "Allowed Path",
+   "reqd": 0,
+   "columns": 4
   },
   {
    "fieldname": "notes",
    "fieldtype": "Small Text",
    "in_list_view": 1,
-   "label": "Notes"
+   "label": "Notes",
+   "columns": 3
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1,
+   "label": "Module/Function",
+   "columns": 2,
+   "description": "Worked out when you save."
   }
  ],
  "istable": 1,

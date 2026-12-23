@@ -1035,6 +1035,94 @@ class TestPolicyStatus(unittest.TestCase):
 		self.assertLessEqual(len(self._status(UNRESTRICTED, "u", rows)["risky_tasks"]), 10)
 
 
+class TestClassifyEntry(unittest.TestCase):
+	"""The Module/Function column: worked out by looking at files, never by running code."""
+
+	classify = staticmethod(task_policy.classify_entry)
+
+	def test_modules_and_packages(self) -> None:
+		for path in ("json", "json.decoder", "btu.btu_core.task_policy"):
+			with self.subTest(path=path):
+				self.assertEqual(self.classify(path), "Module")
+
+	def test_functions_and_classes_defined_in_source(self) -> None:
+		self.assertEqual(self.classify("json.dumps"), "Function")
+		self.assertEqual(self.classify("platform.node"), "Function")
+		self.assertEqual(self.classify("btu.btu_core.task_policy.normalize_prefix"), "Function")
+		self.assertEqual(self.classify("json.encoder.JSONEncoder"), "Class")
+		self.assertEqual(self.classify("collections.Counter"), "Class")
+
+	def test_a_method(self) -> None:
+		self.assertEqual(self.classify("json.encoder.JSONEncoder.encode"), "Method")
+
+	def test_a_name_that_is_only_imported_or_assigned_cannot_be_told_apart(self) -> None:
+		"""json/__init__.py does `from .encoder import JSONEncoder`; without running it, BTU cannot say what it is."""
+		self.assertEqual(self.classify("json.JSONEncoder"), "Function or class")
+
+	def test_compiled_and_star_imported_names_cannot_be_told_apart_either(self) -> None:
+		self.assertEqual(self.classify("time.time"), "Function or class")  # a built-in module: no source
+		self.assertEqual(self.classify("os.getcwd"), "Function or class")  # os.py does `from posix import *`
+
+	def test_nothing_that_is_installed(self) -> None:
+		for path in ("nope", "nope.nothing", "json.nope", "json.decoder.nope", "json.dumps.nope"):
+			with self.subTest(path=path):
+				self.assertEqual(self.classify(path), "Not found")
+
+	def test_it_never_imports_what_it_inspects(self) -> None:
+		"""`antigravity` opens a web browser when imported: classifying it must not."""
+		import sys
+
+		if "antigravity" in sys.modules:
+			self.skipTest("antigravity was already imported by something else")
+		self.assertEqual(self.classify("antigravity"), "Module")
+		self.assertEqual(self.classify("antigravity.geohash"), "Function")
+		self.assertNotIn("antigravity", sys.modules)
+
+	def test_it_never_runs_the_code_it_reads(self) -> None:
+		import sys
+		import tempfile
+
+		with tempfile.TemporaryDirectory() as folder:
+			package = Path(folder) / "btu_kind_probe"
+			package.mkdir()
+			marker = Path(folder) / "ran.txt"
+			(package / "__init__.py").write_text(
+				f"open({str(marker)!r}, 'w').write('x')\ndef helper():\n    pass\n"
+			)
+			with mock.patch.object(sys, "path", [folder, *sys.path]):
+				self.assertEqual(self.classify("btu_kind_probe"), "Module")
+				self.assertEqual(self.classify("btu_kind_probe.helper"), "Function")
+			self.assertFalse(marker.exists(), "classifying must not execute the module")
+			self.assertNotIn("btu_kind_probe", sys.modules)
+
+	def test_names_inside_if_and_try_blocks_are_found_and_hidden_names_are_not_called_missing(self) -> None:
+		import sys
+		import tempfile
+
+		with tempfile.TemporaryDirectory() as folder:
+			root = Path(folder)
+			(root / "kind_blocks.py").write_text(
+				"import sys\n"
+				"if sys.version_info:\n    def in_if(): pass\n"
+				"try:\n    def in_try(): pass\nexcept ImportError:\n    def in_except(): pass\n"
+				"def outer():\n    def nested(): pass\n"
+			)
+			(root / "kind_star.py").write_text("from os import *\n")
+			(root / "kind_getattr.py").write_text("def __getattr__(name): ...\n")
+			(root / "kind_broken.py").write_text("def broken(:\n")
+			with mock.patch.object(sys, "path", [folder, *sys.path]):
+				self.assertEqual(self.classify("kind_blocks.in_if"), "Function")
+				self.assertEqual(self.classify("kind_blocks.in_try"), "Function")
+				self.assertEqual(self.classify("kind_blocks.in_except"), "Function")
+				self.assertEqual(
+					self.classify("kind_blocks.nested"), "Not found"
+				)  # inside a function: not importable
+				self.assertEqual(self.classify("kind_blocks.absent"), "Not found")
+				self.assertEqual(self.classify("kind_star.anything"), "Function or class")
+				self.assertEqual(self.classify("kind_getattr.anything"), "Function or class")
+				self.assertEqual(self.classify("kind_broken.anything"), "Function or class")
+
+
 class TestPolicySummary(unittest.TestCase):
 	"""The two sentences at the top of the Security tab."""
 
@@ -1555,6 +1643,18 @@ class TestConfigurationValidate(unittest.TestCase):
 		self.assertIn("2", throw.call_args.args[0])
 		self.assertIn("bad one", throw.call_args.args[0])
 
+	def test_each_row_gets_its_module_or_function_worked_out_on_save(self) -> None:
+		document = self._configuration("json", "json.dumps", "nope.nothing")
+		self._validate(document)
+		rows = document.get(task_policy.CONFIGURATION_TABLE_FIELD)
+		self.assertEqual([each.get("kind") for each in rows], ["Module", "Function", "Not found"])
+
+	def test_the_kind_is_recomputed_not_trusted_from_the_request(self) -> None:
+		document = self._configuration("json")
+		document.get(task_policy.CONFIGURATION_TABLE_FIELD)[0]["kind"] = "Function"
+		self._validate(document)
+		self.assertEqual(document.get(task_policy.CONFIGURATION_TABLE_FIELD)[0].get("kind"), "Module")
+
 	def test_an_empty_table_is_fine_and_silent(self) -> None:
 		throw, msgprint = self._validate(self._configuration())
 		throw.assert_not_called()
@@ -1633,14 +1733,20 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		self.assertEqual(fieldnames - set(document["field_order"]), set())
 		self.assertEqual(len(document["field_order"]), len(set(document["field_order"])))
 
-	def test_the_child_doctype_is_a_table_with_a_required_prefix(self) -> None:
+	def test_the_child_doctype_is_a_table_with_a_path_notes_and_a_derived_kind(self) -> None:
 		document = self._json("btu_core/doctype/btu_allowed_task_prefix/btu_allowed_task_prefix.json")
 		self.assertEqual(document["name"], "BTU Allowed Task Prefix")
 		self.assertEqual(document["istable"], 1)
 		self.assertEqual(document["module"], "BTU_Core")
-		prefix = next(each for each in document["fields"] if each["fieldname"] == "prefix")
-		self.assertEqual(prefix["reqd"], 1)
-		self.assertEqual(prefix["fieldtype"], "Data")
+		self.assertEqual(document["field_order"], ["prefix", "notes", "kind"])
+		fields = {each["fieldname"]: each for each in document["fields"]}
+		self.assertEqual(fields["prefix"]["fieldtype"], "Data")
+		self.assertEqual(fields["prefix"]["label"], "Allowed Path")
+		self.assertFalse(fields["prefix"].get("reqd"))  # no star; a blank row is refused when saved
+		kind = fields["kind"]
+		self.assertEqual(kind["label"], "Module/Function")
+		self.assertEqual(kind["read_only"], 1)  # worked out when you save, never typed
+		self.assertEqual(kind["in_list_view"], 1)
 
 	def test_the_child_doctype_has_its_python_module(self) -> None:
 		folder = BTU_PACKAGE / "btu_core/doctype/btu_allowed_task_prefix"
@@ -1697,11 +1803,37 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
 		fields = {each["fieldname"]: each for each in document["fields"]}
 		docs = "https://btu.datahenge.com/using/task-allow-list/"
-		self.assertEqual(fields["allowed_task_prefixes"]["documentation_url"], docs + "#how-the-list-works")
 		user = fields["scheduled_task_user"]
 		self.assertEqual(user["show_description_on_click"], 1)
 		self.assertEqual(user["documentation_url"], docs + "#run-scheduled-tasks-as-a-dedicated-user")
 		self.assertIn("dedicated, low-privilege User", user["description"])
+
+	def test_the_prefixes_section_links_the_documentation_and_the_table_carries_no_help_of_its_own(
+		self,
+	) -> None:
+		document = self._json("btu_core/doctype/btu_configuration/btu_configuration.json")
+		fields = {each["fieldname"]: each for each in document["fields"]}
+		description = fields["sb_task_prefixes"]["description"]
+		self.assertIn("Full documentation is available at", description)
+		self.assertIn('href="https://btu.datahenge.com/using/task-allow-list/"', description)
+		self.assertIn("btu.datahenge.com</a>", description)
+		table = fields["allowed_task_prefixes"]
+		self.assertNotIn("description", table)  # the heading above it says what it is
+		self.assertNotIn("documentation_url", table)  # no (i) icon beside the table
+
+	def test_the_tables_own_label_is_hidden_because_the_section_heading_says_it(self) -> None:
+		script = (BTU_PACKAGE / "btu_core/doctype/btu_configuration/btu_configuration.js").read_text(
+			encoding="utf-8"
+		)
+		start = script.index("frappe.dom.set_style(")
+		css = script[start : script.index("'btu-security-headings'", start)]
+		for part in (
+			".grid-field > .control-label",
+			".grid-field > .help",
+			".grid-field > .grid-description",
+		):
+			self.assertIn(f'[data-fieldname="allowed_task_prefixes"] {part}', css)
+		self.assertIn("display: none", css)
 
 	def test_the_documentation_links_point_at_headings_that_exist(self) -> None:
 		page = REPOSITORY_ROOT / "docs/using/task-allow-list.md"

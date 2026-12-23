@@ -28,6 +28,9 @@ BTU's own package (``btu``) is always allowed.
 
 from __future__ import annotations
 
+import ast
+import importlib.machinery
+import importlib.util
 import json
 import shlex
 from collections.abc import Iterable
@@ -299,6 +302,104 @@ def defining_module(function: Any) -> str | None:
 	if isinstance(name, str) and name:
 		return name
 	return None
+
+
+KIND_MODULE = "Module"
+KIND_FUNCTION = "Function"
+KIND_CLASS = "Class"
+KIND_METHOD = "Method"
+KIND_FUNCTION_OR_CLASS = "Function or class"
+KIND_NOT_FOUND = "Not found"
+
+
+def classify_entry(path: str) -> str:
+	"""What a list entry names: a Module, a Function, a Class, a Method, or nothing that is installed.
+
+	Worked out **without running any code**. The module is located on disk, never imported, and where
+	its source is available it is read with ``ast`` and not executed. When the source cannot say (a
+	compiled module, or a name brought in with ``import *``) the answer is ``Function or class``.
+	"""
+	segments = path.split(".")
+	try:
+		spec = importlib.util.find_spec(segments[0])
+	except ImportError, ValueError, AttributeError:
+		return KIND_NOT_FOUND
+	if spec is None:
+		return KIND_NOT_FOUND
+	index = 1
+	while index < len(segments) and spec.submodule_search_locations is not None:
+		child = importlib.machinery.PathFinder.find_spec(
+			".".join(segments[: index + 1]), list(spec.submodule_search_locations)
+		)
+		if child is None:
+			break
+		spec = child
+		index += 1
+	remaining = segments[index:]
+	if not remaining:
+		return KIND_MODULE
+	return _kind_of_name_in(spec, remaining)
+
+
+def _kind_of_name_in(spec: Any, remaining: list[str]) -> str:
+	"""The kind of ``remaining[0]`` (and anything after it) inside the module ``spec`` describes."""
+	origin = getattr(spec, "origin", None)
+	if not isinstance(origin, str) or not origin.endswith(".py"):
+		return KIND_FUNCTION_OR_CLASS  # built-in or compiled: there is no source to read
+	try:
+		with open(origin, encoding="utf-8") as source:
+			tree = ast.parse(source.read())
+	except OSError, SyntaxError, UnicodeDecodeError, ValueError, RecursionError:
+		return KIND_FUNCTION_OR_CLASS
+	names, cannot_tell = _top_level_names(tree.body)
+	kind = names.get(remaining[0])
+	if kind is None:
+		return KIND_FUNCTION_OR_CLASS if cannot_tell else KIND_NOT_FOUND
+	if len(remaining) > 1:
+		return KIND_METHOD if kind in (KIND_CLASS, KIND_FUNCTION_OR_CLASS) else KIND_NOT_FOUND
+	return kind
+
+
+def _top_level_names(statements: list[ast.stmt]) -> tuple[dict[str, str], bool]:
+	"""(name -> kind) for what a module defines at its top level, and whether it hides names from us.
+
+	Names hide behind ``from x import *`` and a module-level ``__getattr__``. Statements inside
+	``if``, ``try`` and ``with`` blocks count; the insides of functions and classes do not.
+	"""
+	names: dict[str, str] = {}
+	cannot_tell = False
+	for node in statements:
+		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+			names[node.name] = KIND_FUNCTION
+			cannot_tell = cannot_tell or node.name == "__getattr__"
+		elif isinstance(node, ast.ClassDef):
+			names[node.name] = KIND_CLASS
+		elif isinstance(node, ast.Assign):
+			for target in node.targets:
+				if isinstance(target, ast.Name):
+					names.setdefault(target.id, KIND_FUNCTION_OR_CLASS)
+		elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+			names.setdefault(node.target.id, KIND_FUNCTION_OR_CLASS)
+		elif isinstance(node, (ast.Import, ast.ImportFrom)):
+			for alias in node.names:
+				if alias.name == "*":
+					cannot_tell = True
+				else:
+					names.setdefault((alias.asname or alias.name).split(".")[0], KIND_FUNCTION_OR_CLASS)
+		elif isinstance(node, (ast.If, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
+			inner, hidden = _top_level_names(node.body + getattr(node, "orelse", []))
+			for name, kind in inner.items():
+				names.setdefault(name, kind)
+			cannot_tell = cannot_tell or hidden
+		elif isinstance(node, ast.Try):
+			blocks = node.body + node.orelse + node.finalbody
+			for handler in node.handlers:
+				blocks = blocks + handler.body
+			inner, hidden = _top_level_names(blocks)
+			for name, kind in inner.items():
+				names.setdefault(name, kind)
+			cannot_tell = cannot_tell or hidden
+	return names, cannot_tell
 
 
 def _is_dotted_path(text: str) -> bool:

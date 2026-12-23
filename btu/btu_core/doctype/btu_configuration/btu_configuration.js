@@ -76,6 +76,11 @@ frappe.dom.set_style(`
 		font-size: var(--text-2xl, 1.25rem);
 		font-weight: 700;
 	}
+	.form-layout [data-fieldname="allowed_task_prefixes"] .grid-field > .control-label,
+	.form-layout [data-fieldname="allowed_task_prefixes"] .grid-field > .help,
+	.form-layout [data-fieldname="allowed_task_prefixes"] .grid-field > .grid-description {
+		display: none;
+	}
 `, 'btu-security-headings');
 
 // Copyright (c) 2021-2026, Datahenge LLC and contributors

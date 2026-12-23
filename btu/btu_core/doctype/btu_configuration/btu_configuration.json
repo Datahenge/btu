@@ -217,14 +217,13 @@
    "fieldname": "allowed_task_prefixes",
    "fieldtype": "Table",
    "label": "Allowed Task Prefixes",
-   "options": "BTU Allowed Task Prefix",
-   "description": "Empty means any function is allowed (the default). If site_config.json also sets a list, a function must pass both.",
-   "documentation_url": "https://btu.datahenge.com/using/task-allow-list/#how-the-list-works"
+   "options": "BTU Allowed Task Prefix"
   },
   {
    "fieldname": "sb_task_prefixes",
    "fieldtype": "Section Break",
-   "label": "Allowed Task Prefixes"
+   "label": "Allowed Task Prefixes",
+   "description": "Full documentation is available at <a href=\"https://btu.datahenge.com/using/task-allow-list/\" target=\"_blank\" rel=\"noopener\">btu.datahenge.com</a>."
   },
   {
    "fieldname": "task_prefixes_warnings_html",
