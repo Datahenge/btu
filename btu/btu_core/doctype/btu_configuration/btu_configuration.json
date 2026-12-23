@@ -22,6 +22,7 @@
   "email_tab",
   "email_section",
   "default_email_account",
+  "default_email_account_warning_html",
   "email_body_is_html",
   "sb_default_recipients",
   "email_recipients",
@@ -30,9 +31,16 @@
   "queue_name",
   "max_task_duration",
   "scheduled_task_user",
+  "scheduled_task_user_warning_html",
   "repeat_log_in_stdout",
   "sb_advanced_logging",
-  "create_in_progress_logs"
+  "create_in_progress_logs",
+  "security_tab",
+  "sb_task_policy",
+  "task_policy_html",
+  "sb_task_prefixes",
+  "task_prefixes_warnings_html",
+  "allowed_task_prefixes"
  ],
  "fields": [
   {
@@ -128,7 +136,9 @@
    "fieldtype": "Link",
    "options": "User",
    "label": "Run Scheduled Tasks As",
-   "description": "The User that scheduled Tasks run as. The BTU Scheduler daemon's own API user only needs the BTU Scheduler role; it never lends its identity to the Tasks. Blank means Administrator."
+   "description": "The User that scheduled Tasks run as. Every scheduled Task runs with this User's permissions, so choose a dedicated, low-privilege User, not Administrator. The BTU Scheduler's own API User only needs the BTU Scheduler role; it never lends its identity to the Tasks. Blank means Administrator.",
+   "show_description_on_click": 1,
+   "documentation_url": "https://btu.datahenge.com/using/task-allow-list/#run-scheduled-tasks-as-a-dedicated-user"
   },
   {
    "default": "0",
@@ -188,6 +198,48 @@
    "fieldname": "environment_column",
    "fieldtype": "Column Break",
    "label": "Environment"
+  },
+  {
+   "fieldname": "security_tab",
+   "fieldtype": "Tab Break",
+   "label": "Security"
+  },
+  {
+   "fieldname": "sb_task_policy",
+   "fieldtype": "Section Break",
+   "label": "Task Function Allow-List"
+  },
+  {
+   "fieldname": "task_policy_html",
+   "fieldtype": "HTML",
+   "label": "Allow-List Status"
+  },
+  {
+   "fieldname": "allowed_task_prefixes",
+   "fieldtype": "Table",
+   "label": "Allowed Task Prefixes",
+   "options": "BTU Allowed Task Prefix"
+  },
+  {
+   "fieldname": "sb_task_prefixes",
+   "fieldtype": "Section Break",
+   "label": "Allowed Task Prefixes",
+   "description": "Full documentation is available at <a href=\"https://btu.datahenge.com/using/task-allow-list/\" target=\"_blank\" rel=\"noopener\">btu.datahenge.com</a>."
+  },
+  {
+   "fieldname": "task_prefixes_warnings_html",
+   "fieldtype": "HTML",
+   "label": "Allow-List Warnings"
+  },
+  {
+   "fieldname": "scheduled_task_user_warning_html",
+   "fieldtype": "HTML",
+   "label": "Run Scheduled Tasks As Warning"
+  },
+  {
+   "fieldname": "default_email_account_warning_html",
+   "fieldtype": "HTML",
+   "label": "Default Email Account Warning"
   }
  ],
  "hide_toolbar": 1,

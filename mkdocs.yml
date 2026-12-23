@@ -132,6 +132,7 @@ nav:
       - Run Later: using/run-later.md
       - Email: using/email.md
       - Report delivery: using/report-delivery.md
+      - Restricting Task functions: using/task-allow-list.md
       - BTU Configuration: using/configuration.md
       - Command line: using/command-line.md
       - Writing task functions: writing-task-functions.md

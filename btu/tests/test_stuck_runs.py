@@ -9,7 +9,7 @@ No database needed: Frappe is mocked where the code touches it.
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from zoneinfo import ZoneInfo
 
 from btu.btu_core import task_defaults
@@ -119,11 +119,20 @@ class TestTaskFormShowsActiveRun(unittest.TestCase):
 		self.assertIn("onload", BTUTask.__dict__)
 
 	def test_onload_sets_active_run(self) -> None:
-		task = SimpleNamespace(name="BTU-1", max_task_duration=600, set_onload=MagicMock())
+		task = SimpleNamespace(
+			name="BTU-1", max_task_duration=600, function_string="myapp.tasks.run", set_onload=MagicMock()
+		)
 		info = {"log": "LOG-1", "started": "2026-12-12 08:00:00", "max_task_duration": 600}
-		with patch("btu.btu_core.doctype.btu_task.btu_task.active_run_info", return_value=info):
+		with (
+			patch("btu.btu_core.doctype.btu_task.btu_task.active_run_info", return_value=info),
+			patch("btu.btu_core.task_policy.describe_function_string", return_value=None),
+		):
 			BTUTask.onload(task)
-		task.set_onload.assert_called_once_with("btu_active_run", info)
+		# Exactly these two, in this order: a change to what onload sets must show up here.
+		self.assertEqual(
+			task.set_onload.call_args_list,
+			[call("btu_active_run", info), call("btu_task_policy_notice", None)],
+		)
 
 
 class TestSkippedRunIsReported(unittest.TestCase):

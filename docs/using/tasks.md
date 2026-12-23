@@ -19,7 +19,7 @@ A Task is a submittable document. **Submit** it before it can run. To edit a sub
 | Type | *Persistent* (the default) for a reusable Task. BTU sets *One-Shot* and *Subtask* itself, for Tasks it creates to run once. |
 | Task Description | Optional notes. |
 | Group | Optional label, for grouping Tasks in lists. |
-| Path to Function or BTU-aware Class | The dotted import path, for example `btu.samples.weather.get_current_weather`. BTU checks it on save. See [Writing task functions](../writing-task-functions.md). |
+| Path to Function or BTU-aware Class | The dotted import path, for example `btu.samples.weather.get_current_weather`. BTU checks it on save. If your site uses the [allow-list](task-allow-list.md), the path must be under an allowed prefix. See [Writing task functions](../writing-task-functions.md). |
 | Queue Name | The RQ queue the run goes to: `short`, `default`, `long`, or a custom queue. It must be a queue your workers listen to. |
 | Function Arguments | Keyword arguments for the function, as a JSON object, for example `{"days": 7}`. |
 | Max Task Duration (secs) | How long a run may take. The worker stops the job after this many seconds, and BTU marks a log still In-Progress after this long as **Timeout**. New Tasks start with the value from [BTU Configuration](configuration.md) (600 by default). |

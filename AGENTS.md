@@ -124,6 +124,14 @@ Traps that cost real time while testing BTU (2026-12-12). Check these before bla
   bench, check that no old `bench schedule` process survived.
 - **Other benches.** A different bench on the same machine is fine if its ports differ (see each
   bench's `sites/common_site_config.json`). Check with `ss -ltn` before `bench start`.
+- **Restarting does not clear the cache; always clear it too (2026-12-23).** Frappe keeps compiled
+  form scripts (a DocType's `.js`) and DocType metadata in Redis (`redis_cache`), and that cache
+  survives a restart of the web server and the workers. After changing a DocType's `.js` or `.json`,
+  the server keeps sending the old script, so a new button or field does not appear even though the
+  file on disk is right. Every time you restart a local bench, also run
+  `bench --site <site> clear-cache`, then hard-refresh the browser (`Ctrl+Shift+R`), which keeps its
+  own copy. Check what the server really sends by fetching
+  `/api/method/frappe.desk.form.load.getdoctype?doctype=<DocType>` and looking in `docs[0].__js`.
 - **Unit tests without a site.** Most of `btu/tests/` needs no database. Run them with the bench's
   Python from a folder that has a `../logs` directory (Frappe's logger expects one), with BTU on
   `PYTHONPATH`.

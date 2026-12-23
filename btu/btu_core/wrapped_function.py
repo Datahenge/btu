@@ -4,6 +4,7 @@ import json
 
 import frappe
 
+from btu.btu_core import task_policy
 from btu.btu_core.doctype.btu_task.btu_task import create_one_shot_task
 
 
@@ -41,6 +42,19 @@ def enqueued_run_later_instance(run_later_key: str) -> None:
 
 		# NOTE: Commits could have just happened, which will undo my Locks.
 
+	except task_policy.TaskPolicyViolation as ex:
+		# Retrying cannot succeed until the allow-list changes: abandon the row, and say why.
+		frappe.logger("btu").error("BTU Run Later %s refused by the allow-list: %s", doc_run_later.name, ex)
+		doc_run_later.last_result = "Error"  # a fixed list of choices: the reason goes in a comment
+		doc_run_later.execution_status = "Abandoned"
+		try:
+			doc_run_later.save()
+			doc_run_later.add_comment(
+				"Comment", f"Refused by the allow-list, so it will not be retried: {ex}"
+			)
+		finally:
+			frappe.db.commit()
+		return
 	except Exception as ex:
 		# BTU couldn't start (or finish starting) the work.
 		frappe.logger("btu").error("Error during enqueued_run_later_instance(): %s", ex)

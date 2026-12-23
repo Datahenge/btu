@@ -1,0 +1,49 @@
+{
+ "actions": [],
+ "creation": "2026-12-23 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "prefix",
+  "notes",
+  "kind"
+ ],
+ "fields": [
+  {
+   "description": "A module (everything under it) or one exact function.",
+   "fieldname": "prefix",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Allowed Path",
+   "reqd": 0,
+   "columns": 4
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Notes",
+   "columns": 3
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1,
+   "label": "Module/Function",
+   "columns": 2,
+   "description": "Worked out when you save."
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-23 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "BTU_Core",
+ "name": "BTU Allowed Task Prefix",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

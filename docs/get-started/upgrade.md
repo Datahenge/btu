@@ -1,5 +1,43 @@
 # Upgrade
 
+## Next release (not yet numbered)
+
+**Run `migrate` after upgrading.** This release adds a table to BTU Configuration, so it changes the
+schema:
+
+```bash
+bench --site YOUR_SITE migrate
+bench restart
+```
+
+**Nothing changes until you choose.** The headline feature is off by default.
+
+### New: an allow-list for the functions Tasks can call
+
+A BTU Task can call any Python function on the server, so anyone who can write a Task chooses what
+code your workers run. You can now limit Tasks to the modules you list, in `site_config.json` (which a
+System Manager cannot change from the Desk), in a new table on **BTU Configuration → Security**, or
+both. When it is on, everything not listed is blocked, when a Task is saved and every time it runs.
+
+- It is **off by default**, and upgrading does not turn it on.
+- **Suggest from existing Tasks** builds a starting list from what your Tasks use today, and
+  previews what it would block.
+- After changing `site_config.json`, run `bench restart`.
+
+Read [Restricting which functions Tasks can call](../using/task-allow-list.md) first.
+
+### Also in this release
+
+- The **BTU Task**, **BTU Task Schedule** and **BTU Configuration** buttons accept POST only, and the
+  BTU Configuration buttons check permissions.
+- **List Failed RQ Jobs**, **Describe Job** and **Delete Failed RQ Jobs** escape job text before
+  showing it.
+- The scheduler's `enqueue_for_next_available_worker` skips a disabled Schedule or a Task that is not
+  Submitted.
+- HTML notification emails escape Task output.
+
+The BTU Scheduler needs no update. See the [Changelog](changelog.md) for the full list.
+
 ## BTU 16.2.1 (security)
 
 No schema changes. Run after upgrading the Frappe app:

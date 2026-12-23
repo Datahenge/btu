@@ -10,6 +10,7 @@ from frappe import _
 from frappe.model.document import Document
 
 from btu.btu_api.scheduler import SchedulerAPI
+from btu.btu_core import task_policy
 from btu.btu_core.btu_email import send_hello_email_to_current_user
 from btu.btu_core.form_options import validate_rq_queue_name
 from btu.btu_core.permissions import authorize_doc_method
@@ -22,21 +23,97 @@ class BTUConfiguration(Document):
 	"""Site-wide BTU settings including email and scheduler configuration."""
 
 	def onload(self) -> None:
-		"""Give the form the scheduler's connectivity mode and, in webserver mode, its last poll."""
+		"""Give the form the scheduler's status and the warnings that apply to the current configuration."""
 		from btu.btu_api.scheduler import scheduler_status
 
 		self.set_onload("btu_scheduler_status", scheduler_status())
 		self.set_onload("frappe_scheduler_inactive", _frappe_scheduler_inactive())
+		status = task_policy.policy_status()
+		status["warnings"] = [*status["warnings"], *_email_warnings(self)]
+		status["warning_count"] = len(status["warnings"])
+		self.set_onload("btu_task_policy", status)
 
 	def validate(self) -> None:
-		"""Warn, without blocking, when no Default Email Account is configured."""
-		if not self.default_email_account:
+		"""Check the queue name, tidy the allow-list table, and say what *this* save has just changed.
+
+		A pop-up is for the change being saved: clearing the Default Email Account, or adding a risky
+		prefix. Whatever is wrong with the configuration as a whole is a warning on the form instead, so
+		an unrelated save is not interrupted by it.
+		"""
+		validate_rq_queue_name(self.queue_name)
+		self._validate_allowed_task_prefixes()
+		self._announce_what_this_save_changed()
+
+	def _announce_what_this_save_changed(self) -> None:
+		"""Pop up only about the data this save adds or clears, never about what was already there."""
+		before = self.get_doc_before_save()
+		if before is not None and before.get("default_email_account") and not self.default_email_account:
 			frappe.msgprint(
-				_("No Default Email Account is set, so BTU will not send its notification emails."),
+				_("You cleared the Default Email Account, so BTU will not send its notification emails."),
 				title=_("Email Not Configured"),
 				indicator="orange",
 			)
-		validate_rq_queue_name(self.queue_name)
+
+		previous = {
+			task_policy.normalize_prefix(row.get("prefix"))
+			for row in (before.get(task_policy.CONFIGURATION_TABLE_FIELD) if before is not None else None)
+			or []
+		}
+		added = [
+			row.prefix
+			for row in self.get(task_policy.CONFIGURATION_TABLE_FIELD) or []
+			if row.prefix not in previous
+		]
+		risky = [each for each in added if task_policy.is_risky_entry(each)]
+		if risky:
+			# Two whole sentences, not one assembled from translated words: that translates correctly.
+			if len(risky) == 1:
+				message = _(
+					"'{0}' is now on the allow-list. It lets Tasks run operating-system, file and import "
+					"functions. Keep it only if you intend that."
+				).format(risky[0])
+			else:
+				message = _(
+					"{0} are now on the allow-list. They let Tasks run operating-system, file and import "
+					"functions. Keep them only if you intend that."
+				).format(", ".join(f"'{each}'" for each in risky))
+			frappe.msgprint(
+				message,
+				title=_("Risky Prefix"),
+				indicator="orange",
+			)
+		site_config = task_policy.site_config_policy()
+		if site_config is not None:
+			for prefix in task_policy.prefixes_outside(added, site_config.prefixes):
+				frappe.msgprint(
+					_(
+						"'{0}' is not covered by {1} in site_config.json, so no Task function under it can run. "
+						"This table can only add restrictions to that list, never lift one."
+					).format(prefix, task_policy.SITE_CONFIG_KEY),
+					title=_("Row Outside site_config.json"),
+					indicator="orange",
+				)
+
+	def _validate_allowed_task_prefixes(self) -> None:
+		"""Tidy the allow-list table, refuse rows that are not module paths, and warn about risky ones."""
+		cleaned: list[dict] = []
+		seen: set[str] = set()
+		for row in self.get(task_policy.CONFIGURATION_TABLE_FIELD) or []:
+			if not str(row.prefix or "").strip() and not str(row.notes or "").strip():
+				continue  # an empty row someone added and left: nothing to keep, nothing to refuse
+			prefix = task_policy.normalize_prefix(row.prefix)
+			if prefix is None:
+				frappe.throw(
+					_("Row {0}: '{1}' is not a module path. Use dotted names such as myapp.tasks.").format(
+						row.idx, row.prefix or _("(empty)")
+					)
+				)
+			if prefix not in seen:
+				seen.add(prefix)
+				cleaned.append(
+					{"prefix": prefix, "notes": row.notes, "kind": task_policy.classify_entry(prefix)}
+				)
+		self.set(task_policy.CONFIGURATION_TABLE_FIELD, cleaned)
 
 	@frappe.whitelist(methods=["POST"])
 	def button_send_hello_email(self) -> None:
@@ -101,6 +178,23 @@ class BTUConfiguration(Document):
 
 		message = reload_timezone_cache()
 		frappe.msgprint(message)
+
+
+def _email_warnings(document: Document) -> list[dict]:
+	"""The warning for a missing Default Email Account, in the same shape as the allow-list warnings."""
+	if document.default_email_account:
+		return []
+	text = "<b>No Default Email Account is set</b>, so BTU will not send its notification emails."
+	return [
+		{
+			"code": "no_email_account",
+			"severity": "orange",
+			"field": "default_email_account_warning_html",
+			"goto": "default_email_account",
+			"short": f"{text} Choose one on the Email tab.",
+			"html": f"{text} Choose one here.",
+		}
+	]
 
 
 def _frappe_scheduler_inactive() -> bool:

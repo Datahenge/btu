@@ -28,7 +28,7 @@ the scheduler and the workers. Find it in the **Automated Tasks** workspace.
 
 | Field or button | What it does |
 |-----------------|--------------|
-| Default Email Account | The Frappe Email Account BTU sends from. If empty, BTU sends no notification emails. |
+| Default Email Account | The Frappe Email Account BTU sends from. If empty, BTU sends no notification emails, and the form warns you at the top and beside this field. |
 | Send email Body as HTML | Sends the body as HTML instead of plain text. |
 | Default Email Recipients | Copied into each new Task that has no recipients of its own. |
 | Send Hello Email | Sends you a short test email. |
@@ -51,6 +51,25 @@ See [Email](email.md).
 | Create 'In-Progress' Logs | Not used in 16.1: BTU always writes an In-Progress log when a run starts. |
 
 These are *starting values*. Changing them doesn't change Tasks that already exist.
+
+## Security tab
+
+**By default, a Task can call any Python function on the server. This tab lets you limit Tasks to the
+functions you list, and blocks everything else.** It is off until you add a list. See
+[Restricting which functions Tasks can call](task-allow-list.md).
+
+| Part of the tab | What it does |
+|-----------------|--------------|
+| Summary table | Is a list set in each place (**On/Off**: *On* or *Off*), where it is set (`site_config.json` or the table below), its current value, and a **Suggestions** column with a button for each. A few of BTU's own functions are always allowed (see [the allow-list page](task-allow-list.md#how-the-list-works)). |
+| Warnings | Shown above the **Allowed Task Prefixes** table, and at the top of the form, with the other warnings: the list is off, Tasks that call risky functions, existing Tasks the list blocks (in red), a risky module on the list, a bad `site_config.json` value, table rows outside the `site_config.json` list. The Administrator warning is next to **Run Scheduled Tasks As** on the Misc tab. |
+| Suggest from existing Tasks (Suggestions column, table row) | Lists each exact function your Tasks call, with which Tasks call it, and shows at the top, in red and always, which Tasks a list would block. **Add and save** adds the ticked functions as rows and saves (unless the form had other unsaved changes). It never suggests a module or package. |
+| Suggest site_config.json List (Suggestions column, `site_config.json` row) | Offers the same suggestions and builds the `bench set-config` command that puts the list in `site_config.json`, where a System Manager cannot change it. |
+| Allowed Task Prefixes | The list a System Manager can edit. Each row is an **Allowed Path** (a module, or one exact function), optional notes, and a **Module/Function** column that BTU fills in when you save. Empty means any function is allowed. When `site_config.json` also sets a list, a function must pass **both**: the table can add more restrictions, never remove one. |
+
+Each warning also appears at the top of the form, with a link to what it is about.
+
+Click the **(i)** next to a field, such as **Run Scheduled Tasks As** on the Misc tab, for more
+detail and a link to this documentation.
 
 ## Failed RQ jobs
 

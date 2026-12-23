@@ -9,6 +9,7 @@ from datetime import datetime
 
 import frappe
 
+from btu.btu_core import task_policy
 from btu.btu_core.task_runner import _configure_btu_logger
 
 _DOTTED_PATH_RE = re.compile(r"^[a-zA-Z_]\w*(\.[a-zA-Z_]\w*)+$")
@@ -131,9 +132,18 @@ class TaskComponentWrapper:
 		logger = _configure_btu_logger()
 		logger.info("Begin function_payload: task=%s component=%s", self.btu_task_id, self.btu_component_id)
 
-		# Resolve the dotted string path to a callable here in the worker, not at enqueue time.
-		module_path, func_name = self.function_path.rsplit(".", 1)
-		function_to_call = getattr(importlib.import_module(module_path), func_name)
+		# Resolve the dotted string path to a callable here in the worker, not at enqueue time. The site's
+		# allow-list applies to a component's function as it does to a Task's: checked before anything is
+		# imported, and again on the function that was found.
+		policy = task_policy.current_policy()
+		try:
+			task_policy.enforce_function_string(self.function_path, policy)
+			module_path, func_name = task_policy.path_to_import(self.function_path, policy).rsplit(".", 1)
+			function_to_call = getattr(importlib.import_module(module_path), func_name)
+			task_policy.enforce_callable(self.function_path, function_to_call, policy)
+		except task_policy.TaskPolicyViolation as error:
+			self._record_refusal(error)
+			return
 		logger.info("Calling function '%s'", get_function_name(self.function_path))
 		logger.debug("Keyword arguments: %s", self.kwarg_dict)
 
@@ -177,6 +187,24 @@ class TaskComponentWrapper:
 		)
 		logger.info("Updated BTU Task Log: '%s'", new_log_id)
 		logger.info("End function_payload: task=%s component=%s", self.btu_task_id, self.btu_component_id)
+
+	def _record_refusal(self, error: Exception) -> None:
+		"""Log, as Failed, a component the allow-list refused. Nothing was imported or called."""
+		from btu import Result
+		from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
+		from btu.temporal import site_now_naive
+
+		frappe.logger("btu").error("Component refused by the allow-list: %s", error)
+		started = site_now_naive()
+		self.create_new_log(started)
+		write_log_for_task(
+			task_id=self.btu_task_id,
+			result=Result(False, str(error), execution_time=0),
+			log_name=self.task_log_name,
+			stdout=None,
+			date_time_started=started,
+			schedule_id=self.btu_task_schedule_id,
+		)
 
 	def create_new_log(self, date_time_started: datetime) -> None:
 		"""Create an In-Progress BTU Task Log row for this component run."""

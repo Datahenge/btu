@@ -21,6 +21,7 @@ from frappe.model.document import Document
 
 # BTU
 from btu import Result, dict_to_dateless_dict, get_system_datetime_now
+from btu.btu_core import task_policy
 from btu.btu_core.doctype.btu_task_log.btu_task_log import write_log_for_task
 from btu.btu_core.form_options import validate_rq_queue_name
 from btu.btu_core.permissions import authorize_doc_method
@@ -67,7 +68,7 @@ class FunctionPathString:
 	def validate(self) -> None:
 		"""Ensure the module imports and exposes the target function."""
 		if self.debug_mode:
-			print(f"Validating module = '{self.module_path()}', function = '{self.function_name}'")
+			print(f"Validating module = '{self.module_path()}', function = '{self.function_name()}'")
 		# 1. Import the Module.
 		module_imported = self.create_module_object()
 		# 2. Ensure function exists in the Module.
@@ -91,26 +92,41 @@ class BTUTask(Document):
 
 	def _function_name(self) -> str:
 		"""Return the function name from this task's function string."""
-		return FunctionPathString(self.function_string).function_name()
+		return FunctionPathString(task_policy.path_to_import(self.function_string)).function_name()
 
 	def _imported_module(self) -> ModuleType:
 		"""Return the imported module for this task's function string."""
-		return FunctionPathString(self.function_string).create_module_object()
+		return FunctionPathString(task_policy.path_to_import(self.function_string)).create_module_object()
 
 	def _callable_function(self) -> Callable[..., Any]:
 		"""Return the callable function associated with this BTU Task."""
-		result = getattr(self._imported_module(), self._function_name())
-		if not callable(result):
-			raise RuntimeError(f"The function string '{self.function_string}' is not a callable function.")
+		policy = task_policy.current_policy()
+		try:
+			task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
+			result = getattr(self._imported_module(), self._function_name())
+			if not callable(result):
+				raise RuntimeError(
+					f"The function string '{self.function_string}' is not a callable function."
+				)
+			task_policy.enforce_callable(self.function_string, result, policy)
+		except task_policy.TaskPolicyViolation as error:
+			task_policy.throw_for_user(error)  # shown in the Desk, not a bare 403
 		return result
 
 	def onload(self) -> None:
-		"""Tell the form about an In-Progress run, since it blocks new runs of this Task."""
+		"""Tell the form about an In-Progress run, and about the function path's standing under the allow-list."""
 		self.set_onload("btu_active_run", active_run_info(self.name, self.max_task_duration))
+		self.set_onload("btu_task_policy_notice", task_policy.describe_function_string(self.function_string))
 
 	def validate(self, debug: bool = False) -> None:
-		"""Validate that the configured Python function exists."""
-		FunctionPathString(self.function_string, debug).validate()
+		"""Validate that the configured Python function exists, and that the site's allow-list permits it."""
+		policy = task_policy.current_policy()
+		try:
+			task_policy.enforce_function_string(self.function_string, policy)  # before anything is imported
+			FunctionPathString(task_policy.path_to_import(self.function_string, policy), debug).validate()
+			self._check_function_against_policy(policy)
+		except task_policy.TaskPolicyViolation as error:
+			task_policy.throw_for_user(error)  # shown in the Desk, not a bare 403
 		validate_rq_queue_name(self.queue_name)
 
 		# TODO: Ensure function is an instance of btu.TaskWrapper()
@@ -118,6 +134,26 @@ class BTUTask(Document):
 		# if not isinstance(callable_function, TaskWrapper):
 		# 	raise Exception(f"Function '{self. _function_name()}' is not an instance of btu.task_runner.TaskWrapper()")
 		# frappe.msgprint("\u2713 Task module and function exist and are valid.")
+
+	def _check_function_against_policy(self, policy: "task_policy.TaskPolicy") -> None:
+		"""Refuse a function defined outside the allow-list, and pop up when this save makes a Task risky.
+
+		The pop-up is for the change being saved: a new Task, or a changed function. Saving other fields
+		of a Task that already calls a risky function says nothing; the Task form's banner (see
+		``onload``) is what keeps reminding.
+		"""
+		function = getattr(self._imported_module(), self._function_name(), None)
+		task_policy.enforce_callable(self.function_string, function, policy)
+		risky = task_policy.risky_label(self.function_string, function)
+		if risky and not policy.enforced and self.has_value_changed("function_string"):
+			frappe.msgprint(
+				_(
+					"This Task calls a function from '{0}', which can run commands or change files on the server. "
+					"You can restrict which functions Tasks may call (BTU Configuration, Security tab)."
+				).format(risky),
+				title=_("Risky Function"),
+				indicator="orange",
+			)
 
 	def before_save(self) -> None:
 		"""Normalize curly quote characters in the arguments field."""

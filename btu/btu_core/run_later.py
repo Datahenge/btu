@@ -15,11 +15,16 @@ import redis
 
 # Custom Apps
 from btu import get_system_datetime_now
+from btu.btu_core import task_policy
 from btu.btu_core.doctype.btu_task.btu_task import create_and_run_one_shot
 from btu.btu_core.form_options import validate_rq_queue_name
 from btu.temporal import datetime_to_iso_string, validate_datatype
 
 NoneType = type(None)
+
+
+REFUSED_STATUS = "refused"
+REFUSED_KEEP_SECONDS = 7 * 24 * 3600  # a refused entry is kept this long, then Redis removes it
 
 
 def new_redis_queue_connection() -> redis.client.Redis:
@@ -46,8 +51,11 @@ def exists_unique_identifier(unique_identifier: str) -> bool:
 	redis_conn = new_redis_queue_connection()
 	match_criteria = "btu_scheduler:run_later:*"
 	for each_key in redis_conn.scan_iter(match=match_criteria, count=100):
-		if redis_conn.hget(each_key, "unique_identifier") == unique_identifier:
-			return True
+		if redis_conn.hget(each_key, "unique_identifier") != unique_identifier:
+			continue
+		if redis_conn.hget(each_key, "status") == REFUSED_STATUS:
+			continue  # refused by the allow-list: it will never run, so it must not block a new request
+		return True
 	return False
 
 
@@ -212,6 +220,14 @@ def _run_tasks_from_redis_database() -> None:
 				queue_name=data.get("target_queue"),
 			)
 			redis_conn.delete(key)  # remove the key from the "To Do" list
+		except task_policy.TaskPolicyViolation as ex:
+			# Retrying cannot succeed until the allow-list changes. Keep the entry (it is the user's request),
+			# but stop polling it: the poller only looks at entries whose status is "pending".
+			frappe.logger("btu").error(
+				"Run Later entry %s refused by the allow-list; not retrying: %s", key, ex
+			)
+			redis_conn.hset(key, mapping={"status": REFUSED_STATUS, "last_result": str(ex)})
+			redis_conn.expire(key, REFUSED_KEEP_SECONDS)  # kept for a while so it can be looked at, then gone
 		except Exception as ex:
 			frappe.logger("btu").error("Error in _run_tasks_from_redis_database() for key %s: %s", key, ex)
 

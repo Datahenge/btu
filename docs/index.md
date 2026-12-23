@@ -15,6 +15,9 @@ It's free and open source: [Datahenge/btu](https://github.com/Datahenge/btu).
   and whether it worked.
 - **Email** when a Task starts, succeeds, fails, or times out.
 - **Run Later** defers one-off work to a future time, where you can see it waiting.
+- **An optional allow-list** limits which Python functions Tasks may call. It is off by default; when
+  you turn it on, everything not listed is blocked. See
+  [Restricting which functions Tasks can call](using/task-allow-list.md).
 
 <figure class="btu-screenshot" markdown="span">
 ![BTU Task Log for a completed weather task](assets/images/btu-task-log.png)
