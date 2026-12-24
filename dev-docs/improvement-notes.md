@@ -200,7 +200,8 @@ inconsistency; **Low** = tidy-up.
 30. **`test_btu_task_schedule.py` imports a function that no longer exists.** *(Low)* On
     `version-16`, it imports `schedule_to_cron_string`, which was removed when the Cron Helper
     dialog replaced it. The test can't even be imported. Rewrite it for the dialog's code, or
-    delete it.
+    delete it. **Done:** BTU PR #36 (released in 16.3.1) replaced it with tests of
+    `BTUTaskSchedule.validate()`.
 
 31. **The scheduler can't tell it reached the wrong site.** *(Medium)* **Done:** BTU PR #18
     (`get_scheduler_identity`) and btu_scheduler_py PR #1 (startup check, 401 hint). Found while testing
@@ -221,6 +222,23 @@ inconsistency; **Low** = tidy-up.
     and its Scheduled Job Types get timestamps hours off, so no Frappe job runs); and Frappe's
     scheduler takes a per-bench lock file (`config/scheduler_process`) and exits silently if
     another process holds it.
+
+33. **Security audit of the whole project (2026-12-23).** *(High)* **Done in 16.3.0:** found by a
+    whole-project security review. Fixed: the BTU Task and Schedule buttons accepted GET (POST only
+    now), the BTU Configuration buttons had no permission check, RQ job text and HTML notification
+    emails were not escaped, and the scheduler endpoint would run a disabled Schedule. The largest
+    finding, that a Task's `function_string` is an unrestricted import-and-call, is addressed by the
+    optional allow-list ([guide](../docs/using/task-allow-list.md), [ADR-0006](adr/0006-task-function-allow-list.md)).
+
+34. **Open items left after the allow-list (Claude's observations, not decisions).** *(Low)*
+    - A component whose module path is simply wrong writes no Task Log (it predates the allow-list).
+    - `btuStyleBanners` is copied into both `btu_task.js` and `btu_configuration.js`; a test keeps the
+      copies identical, but one shared file would be simpler.
+    - For compiled functions such as `os.getcwd` (really `posix.getcwd`), BTU reads source and cannot
+      see the real name until the function runs. The suggestion dialog marks these, and the refusal
+      message names the real function, but an entry can still look right and be refused at run time.
+    - The allow-list is on `version-16` only. Version 15 does not have it; a backport needs Python 3.14
+      syntax removed and real testing.
 
 **`temporal-lib` replacement status:** implemented on branch `refactor/temporal` (`9ec86cf`),
 rebuilt on the merged fixes; PR #17, merged 2026-12-12.

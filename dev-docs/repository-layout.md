@@ -6,6 +6,8 @@
 |------|------|
 | `hooks.py` | Frappe hooks (scheduler events, fixtures, `before_job`) |
 | `__init__.py` | Version; re-exports `btu.utils` and deprecated RQ admin paths |
+| `btu_core/task_policy.py` | The Task function allow-list: the policy, the checks, and the Security tab's status and suggestions ([guide](../docs/using/task-allow-list.md)) |
+| `btu_core/doctype/btu_allowed_task_prefix/` | Child table of BTU Configuration: **Allowed Task Prefixes** |
 | `utils/` | `Result`, date/time helpers, cron validation, `print_both` |
 | `tests/` | Cross-module unit tests (`test_utils_*`, `test_auto_report`, …) |
 | `btu_core/` | Product code: DocTypes, task execution, email, reports, housekeeping |
@@ -17,7 +19,7 @@
 
 ## Tests
 
-DocType unit tests live beside controllers (`test_*.py`). Cross-module tests live in `btu/tests/`.
+DocType unit tests live beside controllers (`test_*.py`). Cross-module tests live in `btu/tests/`. The allow-list's tests are `btu/tests/test_task_policy.py` (no site needed).
 
 ## User documentation
 
