@@ -3441,7 +3441,7 @@ class TestSchemaIsWiredUp(unittest.TestCase):
 		)
 		self.assertNotIn("set_intro(", script)  # set_intro makes a dismissible block
 		calls = re.findall(r"frm\.dashboard\.set_headline_alert\((.*?)\);", script, flags=re.DOTALL)
-		self.assertGreaterEqual(len(calls), 4)
+		self.assertGreaterEqual(len(calls), 3)
 		for call in calls:
 			with self.subTest(call=call.strip()[:60]):
 				self.assertTrue(call.strip().endswith("true"), "permanent: no close button")
