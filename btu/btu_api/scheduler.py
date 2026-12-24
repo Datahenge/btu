@@ -64,8 +64,65 @@ def record_scheduler_poll() -> None:
 	frappe.cache.set_value(LAST_POLL_CACHE_KEY, datetime.now(UTC).isoformat())
 
 
+STATE_NEVER_POLLED = "never_polled"
+STATE_STOPPED = "stopped"
+STATE_CONNECTED = "connected"
+
+_SECONDS_PER_MINUTE = 60
+_SECONDS_PER_HOUR = 3600
+_SECONDS_PER_DAY = 86400
+
+
+def elapsed_text(seconds: int) -> str:
+	"""A short, human duration: '45 seconds', '1 minute', '3 hours', '2 days'."""
+	seconds = max(int(seconds), 0)
+	for size, singular, plural in (
+		(_SECONDS_PER_DAY, "day", "days"),
+		(_SECONDS_PER_HOUR, "hour", "hours"),
+		(_SECONDS_PER_MINUTE, "minute", "minutes"),
+	):
+		if seconds >= size:
+			count = seconds // size
+			return f"{count} {singular if count == 1 else plural}"
+	return f"{seconds} {'second' if seconds == 1 else 'seconds'}"
+
+
+def _describe_poll_state(status: dict[str, Any]) -> None:
+	"""Add ``state``, ``message`` and ``indicator`` to a webserver-mode status.
+
+	Orange means the scheduler has not connected (expected on a new or test site), red means it was
+	connected and went quiet, green means it is connected.
+	"""
+	if status["last_poll_utc"] is None:
+		status.update(
+			state=STATE_NEVER_POLLED,
+			indicator="orange",
+			message=frappe._(
+				"The BTU Scheduler has not contacted this site yet. This site is in webserver mode, so "
+				"recurring Task Schedules will not run until the scheduler is started and pointed at this site."
+			),
+		)
+	elif status["polling"]:
+		status.update(
+			state=STATE_CONNECTED,
+			indicator="green",
+			message=frappe._("The BTU Scheduler is connected (last contact {0} ago).").format(
+				elapsed_text(status["seconds_since_poll"])
+			),
+		)
+	else:
+		status.update(
+			state=STATE_STOPPED,
+			indicator="red",
+			message=frappe._(
+				"The BTU Scheduler last contacted this site {0} ago. It may have stopped, so recurring "
+				"Task Schedules are not running."
+			).format(elapsed_text(status["seconds_since_poll"])),
+		)
+
+
 def scheduler_status() -> dict[str, Any]:
-	"""Connectivity mode and, in webserver mode, when the daemon last polled."""
+	"""Connectivity mode and, in webserver mode, when the daemon last polled and what to tell the user."""
 	from datetime import UTC, datetime
 
 	poll_mode = _scheduler_poll_mode()
@@ -74,6 +131,9 @@ def scheduler_status() -> dict[str, Any]:
 		"last_poll_utc": None,
 		"seconds_since_poll": None,
 		"polling": None,
+		"state": None,
+		"message": None,
+		"indicator": None,
 	}
 	if poll_mode:
 		last_poll = frappe.cache.get_value(LAST_POLL_CACHE_KEY)
@@ -86,6 +146,7 @@ def scheduler_status() -> dict[str, Any]:
 			)
 		else:
 			status["polling"] = False
+		_describe_poll_state(status)
 	return status
 
 

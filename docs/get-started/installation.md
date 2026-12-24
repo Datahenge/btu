@@ -72,8 +72,9 @@ Each Task names a queue, and a worker must listen on it. See [Workers and queues
 1. Open **BTU Configuration** in the Desk.
 2. Check that the scheduler can reach the site:
     - **Direct mode:** click **Send 'ping' to Scheduler**, and look for a reply.
-    - **Webserver mode:** that button is disabled. Instead, the top of the form shows when the
-      scheduler last polled, in green if it was within two minutes.
+    - **Webserver mode:** that button is disabled. Instead, the top of the form says whether the
+      scheduler is connected: green within two minutes of its last contact, orange if it has not contacted the
+      site yet, red if it did and then went quiet.
 3. Click **Create Ping Task (10 s wait)**. It creates and submits a test Task.
 4. Give that Task a **BTU Task Schedule** that runs every few minutes, for example `*/3 * * * *`,
    and tick **Enabled**.

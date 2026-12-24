@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [16.3.1] - 2026-12-24
+
+The BTU Configuration scheduler banner says what is wrong, plus a test fix. No schema changes, no `bench migrate` needed.
+
+### Changed
+
+- **The scheduler banner on BTU Configuration says what is wrong, and is only red when something has failed.** In webserver mode it used to show "no poll recorded yet" in red before the scheduler had ever connected. It now says "The BTU Scheduler has not contacted this site yet", explains that recurring Task Schedules will not run until the scheduler is started and pointed at the site, and shows orange. Red is kept for a scheduler that was connected and went quiet ("last contacted this site 5 minutes ago ... may have stopped"). Green means connected. **Send 'ping' to Scheduler** in webserver mode shows the same message.
+
 ### Fixed
 
 - **Developer tests:** `test_btu_task_schedule.py` tested a function removed long ago, which broke test discovery for `bench run-tests --app btu`. It now tests `BTUTaskSchedule.validate()`. No change for users.

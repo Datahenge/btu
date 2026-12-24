@@ -93,8 +93,8 @@ sudo journalctl -u btu-scheduler -f
 Open **BTU Configuration** in the Desk:
 
 - **Direct mode:** click **Send 'ping' to Scheduler**, and look for a reply.
-- **Webserver mode:** the top of the form shows when the scheduler last polled, in green if it was
-  within two minutes.
+- **Webserver mode:** the top of the form says whether the scheduler is connected: green if it contacted
+  the site within two minutes, orange if it has not contacted the site yet, red if it did and then went quiet.
 
 Then click **Create Ping Task (10 s wait)**, give that Task a Schedule such as `*/3 * * * *`, and
 watch for Task Logs.

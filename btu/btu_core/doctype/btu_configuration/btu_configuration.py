@@ -129,14 +129,8 @@ class BTUConfiguration(Document):
 
 		status = scheduler_status()
 		if status["poll_mode"]:
-			# Nothing answers a ping in webserver mode; report the daemon's last poll instead.
-			if status["last_poll_utc"]:
-				message = _(
-					"Webserver mode: the BTU Scheduler last polled {0} seconds ago ({1} UTC)."
-				).format(status["seconds_since_poll"], status["last_poll_utc"])
-			else:
-				message = _("Webserver mode: no poll from the BTU Scheduler has been recorded.")
-			frappe.msgprint(message, indicator="green" if status["polling"] else "red")
+			# Nothing answers a ping in webserver mode; report when the daemon last contacted the site.
+			frappe.msgprint(status["message"], indicator=status["indicator"])
 			return
 		response = SchedulerAPI.send_ping()
 		frappe.msgprint(f"Response from BTU Scheduler daemon:<br>{response}")
