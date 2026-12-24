@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Developer tests:** `test_btu_task_schedule.py` tested a function removed long ago, which broke test discovery for `bench run-tests --app btu`. It now tests `BTUTaskSchedule.validate()`. No change for users.
+
 ## [16.3.0] - 2026-12-23
 
 An optional allow-list for the functions Tasks can call, a clearer BTU Configuration, and the security fixes since 16.2.1. **Run `bench migrate` after upgrading:** this release adds a table to BTU Configuration. Nothing about what runs changes until you set a list. See [Upgrade](https://btu.datahenge.com/get-started/upgrade/).
