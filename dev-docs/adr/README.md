@@ -9,6 +9,7 @@ Short, durable notes on **why** BTU is shaped the way it is. Each ADR captures o
 | [0003](0003-frappe-scheduler-insufficient-for-users.md) | Frappe built-in scheduler is not a user product | Accepted |
 | [0004](0004-run-later-visibility-over-rq-delay.md) | Run Later prioritizes Desk visibility over RQ delay | Accepted |
 | [0005](0005-redis-rpc-control-plane.md) | Redis RPC as scheduler control plane | Accepted |
+| [0006](0006-task-function-allow-list.md) | An optional allow-list for the functions Tasks can call | Proposed (awaiting Brian) |
 
 ## Format
 
